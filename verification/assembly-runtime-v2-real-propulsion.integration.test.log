@@ -1,0 +1,8 @@
+PASS real P1 + real AssemblyPropulsion build succeeds
+PASS real builder UIDs match P1 formula for encoded identifiers
+PASS AssemblyPropulsion capacity cache writes do not mutate original Fleet records
+PASS runtime validates against the real P1 identity API
+PASS unchanged rebuild preserves stamp and hot engine state
+PASS structural engine-slot change advances revision exactly once
+
+6 real-module integration checks passed

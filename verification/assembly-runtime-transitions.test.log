@@ -1,0 +1,25 @@
+PASS P4.1 module loads in an isolated VM and exports only a frozen transition API
+PASS P4.2 side detach produces a new stamped runtime and P1-generated side body ID
+PASS P4.3 side detach is move-not-copy: handoff keeps original engine array and object references
+PASS P4.4 detach carries the untouched side and centre binding by reference
+PASS P4.5 sequential left/right detaches mint unique IDs and remove carrier only after both detach
+PASS P4.6 predecessor runtime, engine objects, inputs and dependencies are never mutated by a plan
+PASS P4.7 already-detached and invalid core IDs reject without a partial plan
+PASS P4.8 body-ID collision against knownBodyIds rejects the detach
+PASS P4.9 malformed/duplicate knownBodyIds reject before a successor is returned
+PASS P4.10 stale, future and invalid expected stamps reject
+PASS P4.11 revision overflow rejects detach atomically
+PASS P4.12 P4 requires the complete injected identity API and P2 validator
+PASS P4.13 centre remap succeeds only after both side cores are detached
+PASS P4.14 remap preserves logical centre member/slot/UID mapping exactly
+PASS P4.15 remap rejects while either side remains attached
+PASS P4.16 remap is a compare-and-swap and rejects stale fromBodyId and a second remap
+PASS P4.17 remap rejects caller-supplied, wrong, legacy or colliding centre body IDs
+PASS P4.18 remap validates observed centre member and ordered engine slots through P2
+PASS P4.19 remap leaves original runtime and observed centre body unchanged
+PASS P4.20 invalid remap dependencies and malformed centre observations fail with envelopes
+PASS P4.21 centre remap revision overflow rejects atomically
+PASS P4.22 P2 remains transition-free; P4 is the sole owner of planner exports
+PASS P4.23 module has no global, storage, physics or worker integration side effects
+
+All 23 P4 check groups passed.

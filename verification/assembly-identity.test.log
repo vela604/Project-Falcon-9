@@ -1,0 +1,44 @@
+PASS 1. isolated VM export and frozen public API
+PASS 2. constants match v1 and expose exact values
+PASS 3. validateStamp accepts realm-independent plain objects and returns a frozen copy
+PASS 4. validateStamp rejects invalid shape, inherited fields and invalid uint32 values
+PASS 5. validateStamp handles a throwing required getter without throwing
+PASS 6. makeInitialStamp validates externally supplied epoch and starts at one
+PASS 7. nextRevision increments immutably and fails closed at overflow
+PASS 8. nextGeneration increments, resets revision and fails only on generation overflow
+PASS 9. compareStamp classifies equality, stale/future values and precedence
+PASS 10. compareStamp returns invalid for malformed expected or received stamps
+PASS 11. resolveStampAction applies the complete hot policy matrix
+PASS 12. resolveStampAction applies the complete descriptor policy matrix
+PASS 13. resolveStampAction rejects every unknown kind before inspecting stamps
+PASS 14. exhaustive stamp-action sweep never resyncs hot or accepts a different epoch
+PASS 15. buildDetachedBodyId emits exact IDs for all cores and uint32 boundaries
+PASS 16. buildDetachedBodyId rejects invalid values and non-plain or inherited inputs
+PASS 17. generated body IDs differ across epochs, generations and core identities
+PASS 18. left and right generated IDs differ and design record properties are ignored
+PASS 19. generated namespace is separate from discarded IDs and passes external validation
+PASS 20. generated body IDs parse and rebuild exactly, including boundaries
+PASS 21. parseGeneratedBodyId strictly rejects malformed, padded and out-of-range IDs
+PASS 22. validateExternalBodyId accepts ordinary Unicode and generated IDs but rejects unsafe strings
+PASS 23. findDuplicateBodyIds distinguishes clean, duplicate and invalid inputs
+PASS 24. checkBodyIdAvailable checks collisions, namespaces and exact case
+PASS 25. deriveLogicalEngineUid emits exact logical identities for all cores
+PASS 26. derived UIDs match Phase 1B.4 buildEngineUid over encoded identifier cases
+PASS 27. encoded delimiters keep distinct engine identities collision-free
+PASS 28. deriveLogicalEngineUid rejects invalid fields, non-plain inputs and inherited fields
+PASS 29. lone surrogate identifiers fail without throwing or normalising
+PASS 30. same engine design has distinct centre, left and right logical UIDs
+PASS 31. deriveEngineUidList preserves order, freezes output and rejects malformed descriptors
+PASS 32. compareEngineUidLists validates unique values, length and order
+PASS 33. readObjectEngineUid reads only own UID and accepts non-plain engine objects
+PASS 34. deriveCarrierBodyId handles all attached-side combinations and valid records
+PASS 35. deriveCarrierBodyId rejects bad IDs, non-boolean flags and any non-exact own-key set
+PASS 36. carrier returns the exact supplied centre body ID when a side is attached
+PASS 37. hostile inputs never escape public functions or violate result shapes
+PASS 38. inputs remain unchanged and returned values are fresh and frozen where required
+PASS 39. deterministic calls return equivalent results
+PASS 40. module source contains no forbidden runtime dependencies or side effects
+PASS 41. no other JavaScript file references AssemblyIdentity
+PASS 42. own-property, read-once and array snapshot discipline is enforced
+
+42 test groups passed

@@ -1,0 +1,31 @@
+PASS W3.1 isolated load creates only the frozen AssemblyRuntimeTransportV2 global
+PASS W3.2 public API and immutable protocol constants are exact
+PASS W3.3 first descriptor prepares an initial resync but does not advance accepted state
+PASS W3.4 descriptor resync cannot commit before caller confirms body/runtime application
+PASS W3.5 descriptor resync commits only when the actual runtime and physical body IDs match the plan
+PASS W3.6 repeated identical descriptor does not request unnecessary resync
+PASS W3.7 future structural descriptor requests resync but leaves accepted stamp untouched
+PASS W3.8 descriptor commit rejects an unapplied runtime even when a plan is valid
+PASS W3.9 descriptor commit rejects a plan if accepted state changed after preparation
+PASS W3.10 same stamp with a changed descriptor is rejected as a P2 revision-contract violation
+PASS W3.11 P3 hot packet is accepted only against committed stamp and signature
+PASS W3.12 sequence advances only after an actual successful P3 decode result
+PASS W3.13 stale and repeated packet sequence numbers are rejected
+PASS W3.14 future hot packet is rejected and never asks for descriptor resync
+PASS W3.15 a hot packet cannot use a runtime from a different accepted stamp/layout
+PASS W3.16 packet layout signature mismatch fails before acceptance
+PASS W3.17 a successful decode must match the accepted packet attachment mask and engine counts
+PASS W3.18 render stays hot when stamp and descriptor are identical, independent of body count
+PASS W3.19 same-count lifecycle/layout revision requires a render cold resync
+PASS W3.20 stale render snapshots are rejected rather than rolling the renderer backwards
+PASS W3.21 same-stamp descriptor mutation is rejected instead of resyncing to an impossible layout
+PASS W3.22 render refuses cross-epoch snapshots
+PASS W3.23 descriptor commit rejects duplicate or invalid applied physical IDs
+PASS W3.24 malformed dependencies, hostile inputs and P3 exceptions fail with envelopes
+PASS W3.25 module stays pure and contains no worker, DOM, storage, physics or transfer side effects
+PASS W3.26 descriptor plans cannot be forged or replayed outside the preparing transport instance
+PASS W3.27 hot acceptance tokens cannot be forged by copying a valid acceptance envelope
+PASS W3.28 packet attachedSideIds accessors are rejected without executing the getter
+PASS W3.29 applied body-ID arrays reject holes, accessors and non-data elements
+
+29 W3 transport check groups passed

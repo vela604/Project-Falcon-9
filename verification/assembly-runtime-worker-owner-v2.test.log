@@ -1,0 +1,20 @@
+PASS W2.1 isolated load creates only the frozen AssemblyRuntimeWorkerOwnerV2 global
+PASS W2.2 owner requires real P1 and P2 APIs and validated epoch history
+PASS W2.3 runtime holder begins explicitly inactive with no Heavy runtime
+PASS W2.4 first generation uses a caller-supplied unused epoch and P1 initial stamp
+PASS W2.5 duplicate generation reservation is rejected until activation or invalidation
+PASS W2.6 validation-only activation builds a real P2 runtime with the reserved stamp
+PASS W2.7 activation cannot silently adopt an already-used epoch after restart without its previous stamp
+PASS W2.8 supplying persisted previous stamp continues the same epoch at next generation
+PASS W2.9 activating with a different already-used epoch is refused
+PASS W2.10 same-epoch reactivation after invalidation advances generation and resets revision
+PASS W2.11 validation-only rebuild delegates to P2 and updates the sole runtime pointer
+PASS W2.12 failed build burns its reserved generation and leaves owner inactive
+PASS W2.13 reset invalidation retires the runtime pointer but preserves the stamp cursor
+PASS W2.14 every active runtime mode remains explicitly non-flight-ready
+PASS W2.15 invalid P1 generation overflow fails closed at uint32 maximum
+PASS W2.16 invalidation clears an unused generation reservation and cannot reactivate it accidentally
+PASS W2.17 validation-only runtime rebuild rejects while owner is inactive
+PASS W2.18 module is pure, has no worker/DOM/storage side effects, and owns one global
+
+18 W2 worker-owner check groups passed

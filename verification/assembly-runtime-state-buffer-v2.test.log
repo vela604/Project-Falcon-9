@@ -1,0 +1,34 @@
+PASS P3.1 module loads in an isolated VM and creates only AssemblyRuntimeStateBufferV2
+PASS P3.2 exported codec schema and immutable constants are exact
+PASS P3.3 packet layout contains only attached side engines and no centre payload
+PASS P3.4 encode writes only attached side fuel and four hot fields in deterministic order
+PASS P3.5 decode round-trips attached side values in place without touching centre or detached bodies
+PASS P3.6 left-only, right-only and no-side-attached masks use variable layouts without fake cores
+PASS P3.7 detached side fuel cells remain NaN and detached side payload is absent
+PASS P3.8 packet is rejected after runtime stamp generation or revision changes
+PASS P3.9 packet is rejected after a structural layout/identity change at the same stamp
+PASS P3.10 corrupted header fields and layout hash are rejected
+PASS P3.11 corrupted payload numeric values and fuel are rejected
+PASS P3.12 encode validates every input before the first packet write
+PASS P3.13 decode validates all values before changing any engine or fuel target
+PASS P3.14 decode preflights writability and fails atomically for a read-only hot target
+PASS P3.15 packet metadata uses a closed schema and rejects tampering
+PASS P3.16 malformed dependencies and P2 result failures return safe envelopes
+PASS P3.17 accessors and malformed runtime objects fail without invoking getters
+PASS P3.18 hostile packet metadata getters are rejected without invocation
+PASS P3.19 P2 lifecycle change invalidates a packet even when the attached side count is unchanged
+PASS P3.20 no centre-owned hot state, fuel or engine objects are written during decode
+PASS P3.21 all-detached packet is a valid lifecycle-only empty hot payload
+PASS P3.22 empty/partial/stale/truncated/cross-buffer Float64Array views reject
+PASS P3.23 allocation and layout guards reject impossible or malformed engine arrays
+PASS P3.24 packet metadata is deeply frozen while the Float64Array payload stays writable
+PASS P3.25 P2 layout validation/descriptor derivation is called once per codec operation
+PASS P3.26 malformed P2 descriptor envelopes fail closed before allocation
+PASS P3.27 engine hardware constraints are enforced for gimbal and maximum flow
+PASS P3.28 fuel exactly at tank capacity is accepted; above-capacity remains rejected
+PASS P3.29 ordered side engine identity is part of the P2-derived layout signature
+PASS P3.30 module has no ambient app/worker dependencies and writes exactly one global
+PASS P3.31 detached body identity affects signature but detached body hot state is never serialized
+PASS P3.32 successful encode leaves engine arrays/objects and the centre binding untouched
+
+All 32 P3 check groups passed.

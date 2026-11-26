@@ -1,0 +1,20 @@
+PASS W1.1 isolated module loads one frozen global with frozen API constants
+PASS W1.2 physics worker import order is explicit and Heavy-only modules load after hydration
+PASS W1.3 main thread loads only mirror/transport/UI-gate modules, not physics ownership
+PASS W1.4 renderer receives only identity, attached-side codec and transport validation
+PASS W1.5 guidance import plan remains empty and isolated from Heavy physics modules
+PASS W1.6 complete loaded module environment validates
+PASS W1.7 each required root module is presence-checked
+PASS W1.8 design callbacks are all required and typed
+PASS W1.9 dependency builder returns real injected module references and callbacks
+PASS W1.10 incompatible P1/P2 API versions fail closed
+PASS W1.11 accessors on worker bootstrap input are rejected without invocation
+PASS W1.12 malformed input returns structured failure without throwing
+PASS W1.13 source performs no import, storage, worker, DOM, or epoch allocation
+PASS W1.14 every required module API is checked for own data-function exports
+PASS W1.15 module API accessor properties are rejected without executing getters
+PASS W1.16 actual worker-global callback bindings resolve without executing accessors
+PASS W1.17 callback resolver rejects getter-backed bindings without invoking getters
+PASS W1.18 renderer codec dependencies are injected P1/P2 validators, not an owner
+
+18 W1 worker-bootstrap check groups passed

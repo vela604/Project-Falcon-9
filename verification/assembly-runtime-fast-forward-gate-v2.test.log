@@ -1,0 +1,13 @@
+PASS W5.1 isolated load creates only the frozen Fast Forward gate
+PASS W5.2 API exposes the documented finite operation set
+PASS W5.3 explicitly null runtime preserves all existing F9 Fast Forward operations
+PASS W5.4 every Fast Forward operation is blocked while any Heavy runtime object exists
+PASS W5.5 malformed non-null runtime fails closed and never falls through to F9 behaviour
+PASS W5.6 missing runtime-holder state is not mistaken for an inactive Heavy runtime
+PASS W5.7 explicit undefined runtime state is rejected as unknown
+PASS W5.8 unsupported operation names reject rather than silently allowing Fast Forward
+PASS W5.9 UI availability directly reflects the same policy result
+PASS W5.10 accessors, symbols and extra keys are rejected without executing getters
+PASS W5.11 policy module has no worker, DOM, storage, clock or Fast Forward side effects
+
+11 W5 Fast Forward gate check groups passed

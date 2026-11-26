@@ -1,0 +1,118 @@
+PASS T01.1 P2 loads in an isolated VM; only own global created is AssemblyRuntimeV2
+PASS T01.2 API object is frozen with the exact export-key list (order, no symbols)
+PASS T01.3 exported constants are exact
+PASS T01.4 every exported array/object constant is deeply frozen
+PASS T01.5 Reflect.set / delete / define / setPrototypeOf cannot alter the API or constants
+PASS T01.6 PRESERVED_ENGINE_STATE_FIELDS equals the exact eight-field v1 list (same order)
+PASS T01.7 v1 is unchanged when loaded alone, before P2, or after P2 (both load orders)
+PASS T01.8 P2 exports no attach / detach / remap / transition API
+PASS T02.1 the 13 required identity functions match the real P1 exports
+PASS T02.2 baseline with real P1: valid build succeeds and stamp is stored frozen and valid
+PASS T02.3 runtime schema has no v1 runtimeGeneration / layoutRevision key anywhere
+PASS T02.4 build rejects invalid stamp fields (zero, 2^32, fractional, unsafe, wrong type, missing)
+PASS T02.5 build rejects non-plain, inherited and accessor stamps without running accessors
+PASS T02.6 build rejects an initial stamp whose revision is not 1
+PASS T02.7 previousStamp: valid succession accepted; mismatch, invalid and overflow rejected
+PASS T02.8 stored runtime stamp is re-validated: tampered stamps are rejected by validateRuntime
+PASS T02.9 control: every scenario succeeds with the real, complete P1 identity
+PASS T02.10 each of the 13 identity functions: missing or non-function is rejected (all entry points)
+PASS T02.11 deps / identity container missing or malformed is rejected with a failure envelope
+  NOTE T02.12: not reachable through any P2 public path: checkBodyIdAvailable
+PASS T02.12 malformed identity result envelopes are rejected; no exception leaks
+PASS T02.13 compareStamp (string-status function): unknown / wrong-type results are rejected
+  NOTE T02.14: not reachable through any P2 public path: checkBodyIdAvailable
+PASS T02.14 throwing identity functions are rejected as E_DEP_THREW; no exception leaks
+PASS T02.15 identity result values cannot smuggle unsafe data; identity never receives caller objects
+PASS T03.1 valid real-propulsion build: both sides attached, centre on-host, exact seven root keys
+PASS T03.2 provenance fields come from the correct design and host inputs
+PASS T03.3 validateRuntime succeeds with the real P1 identity; carrier is the host body
+PASS T03.4 repeated deterministic builds are equivalent; no time/random identity
+PASS T03.5 build does not mutate or alias caller-owned design, host or centre engine objects
+PASS T03.6 control: the unmodified fixture passes, so each negative case isolates one condition
+PASS T03.7 missing or invalid central stack / design roots reject with the failure envelope
+PASS T03.8 active/assembly stack id mismatch rejects even when member lists look identical
+PASS T03.9 reordered, missing or malformed design members reject
+PASS T03.10 host member mismatch rejects
+PASS T03.11 centre engine count, order and slot-id mismatch reject
+PASS T03.12 side fuel, accessor and non-plain design inputs fail closed without exceptions
+PASS T04.1 fresh on-host runtime: centre bodyId equals originalHostBodyId
+PASS T04.2 originalHostBodyId survives successful rebuilds and is never replaced by supplied or observed ids
+PASS T04.3 on-host runtime with a different centre bodyId is rejected
+PASS T04.4 staged validator fixture is accepted; staged with the original host id is rejected
+PASS T04.5 staged centre id must be the generated centre id for the runtime stamp
+PASS T04.6 a host / originalHostBodyId that parses as a generated P1 id is rejected
+PASS T05.1 centre UIDs of a real build equal the P1 list and the AssemblyPropulsion builder (delimiter-laden ids)
+PASS T05.2 swapped centre UID order and swapped slot order both reject
+PASS T05.3 altered or fabricated centre UIDs reject; length and type errors reject
+PASS T05.4 a divergent AssemblyPropulsion buildEngineUid fails with E_ENGINE_UID_DIVERGENCE
+PASS T05.5 lone surrogates are rejected safely (no uncaught exception)
+PASS T05.6 valid non-ASCII identifiers are accepted and agree across P1 and the real builder
+PASS T06.1 matching body id, members[0], engine count/order/slot ids succeeds (with and without own uids)
+PASS T06.2 body-id check is unconditional: wrong id fails with identical slots and uids
+PASS T06.3 a staged runtime observed against the old upper-stack/host body fails
+PASS T06.4 wrong members[0].id, engine order, engine count and uid mismatches fail with stable codes
+PASS T06.5 observed engines without an own uid are accepted; accessor uids are rejected unread
+PASS T06.6 centre engine objects are not mutated, decorated or stored in the runtime
+PASS T06.7 stale, future, epoch-mismatched or invalid expected stamps reject per the P1 status mapping
+PASS T06.8 validateCenterBinding rejects invalid runtimes and dependencies with the documented envelope
+PASS T07.1 attached side records have exact closed schemas, explicit fuel and positive capacity
+PASS T07.2 both attached sides make the centre body the derived carrier; no carrier is stored
+PASS T08.1 mutating left-side fuel and engine state cannot affect right side or centre body
+PASS T08.2 validator accepts a one-detached/one-attached shape and retains the attached side as carrier
+PASS T08.3 when both sides are detached the derived carrier is null even before centre remap
+PASS T09.1 the same Fleet record can populate both side slots without sharing engine objects
+PASS T09.2 same-record triple-core UIDs are 27 distinct deterministic logical identities
+PASS T10.1 detached records have exact provenance-plus-body schema and are accepted by validateRuntime
+PASS T10.2 detached body ids must match the runtime stamp and their logical core identity
+PASS T11.1 every known physical payload is rejected on a detached record
+PASS T11.2 unknown detached keys and attached/detached mixed ownership are rejected
+PASS T11.3 centre and root schemas reject duplicated physical ownership and derived carrier fields
+PASS T12.1 rebuild rejects any detached side before reading design or propulsion dependencies
+PASS T12.2 rebuild accepts only both-attached inputs and preserves the same stamp on an unchanged layout
+PASS T13.1 P2 has no path to reattach a detached core or mutate its lifecycle through rebuild
+PASS T14.1 all eight hot engine fields are preserved by UID, including NaN sentinels
+PASS T14.2 repeated slot IDs never transfer state across different UIDs
+PASS T14.3 new UIDs retain builder defaults and dropped UIDs are reported deterministically
+PASS T14.4 each preserved field rejects a malformed old value with E_ENGINE_STATE_INVALID
+PASS T14.5 missing, duplicate, reserved and accessor UIDs fail closed without executing getters
+PASS T14.6 successful reconcile snapshots inputs and returns fresh mutable engine copies
+PASS T14.7 unsafe P1 UID rejection is translated to E_ENGINE_UID in runtime validation and builder packs
+PASS T15.1 gimballed-to-fixed accepts only neutral actuator state and NaN command sentinels
+PASS T15.2 newly gimballed hardware requires a finite non-negative gimbal limit
+PASS T15.3 preserved gimbal angles at the exact new limit pass, while beyond-limit values reject
+PASS T15.4 carried mass flow cannot exceed the new engine maximum
+PASS T16.1 initial build requires exactly two explicit per-core fuel values
+PASS T16.2 fuel above either side capacity rejects without clamping or redistribution
+PASS T16.3 each side carries its own fuel and the centre binding owns no fuel or capacity
+PASS T16.4 rebuild rejects a capacity reduction below carried fuel without clamping or mutating the predecessor
+PASS T16.5 equal or larger capacities preserve carried fuel exactly on rebuild
+PASS T16.6 detached fuel/capacity never enters rebuild: the explicit lifecycle gate rejects first
+PASS T17.1 validateRuntimeBinding maps every non-equal P1 stamp status to the exact P2 error
+PASS T17.2 rebuild rejects stale and future expected stamps without changing the runtime
+PASS T17.3 a pre-rebuild runtime cannot be reused with the successor stamp
+PASS T18.1 unchanged rebuild succeeds at maximum revision without attempting an increment
+PASS T18.2 changed rebuild at maximum revision fails atomically with E_REVISION_OVERFLOW
+PASS T18.3 a changed rebuild at MAX-1 advances exactly to MAX
+PASS T18.4 build rejects previousStamp generation overflow without wrapping
+PASS T19.1 generated detached body IDs are core-specific and duplicate/mismatched side IDs reject
+PASS T19.2 duplicate side engine UIDs within a core and across cores reject
+PASS T19.3 centre-versus-side duplicate UIDs and shared engine object references reject
+PASS T20.1 all public object-input APIs fail closed for undefined/null/symbol/function/BigInt atoms
+PASS T20.2 hostile Proxy ownKeys/getOwnPropertyDescriptor/get traps never escape public validators
+PASS T20.3 runtime accessors and engine-array holes/accessors reject without executing getters
+PASS T20.4 cyclic/hostile design graphs reject before the propulsion model is invoked
+PASS T20.5 malformed descriptors compare false and valid descriptors compare safely
+PASS T21.1 deeply frozen design inputs can build successfully and remain unchanged
+PASS T21.2 failed build/rebuild/reconcile operations return no partial payload and preserve every predecessor/input
+PASS T21.3 successful structural rebuild never mutates or aliases the predecessor runtime
+PASS T21.4 builder/model are called once per valid build and once per valid rebuild
+PASS T22.1 P2 source does not name the P1 global or transition functions; P1 global is isolated
+PASS T22.2 repository JS scan finds the P2 global only in the standalone P2 module
+PASS T23.1 comment/string-stripped P2 code contains no DOM, storage, worker, clock, physics or simulation-state dependency
+PASS T24.1 descriptor is deeply frozen and excludes per-core fuel plus all eight hot state fields
+PASS T24.2 descriptor includes capacity, hardware capability, lifecycle, provenance and body mapping
+PASS T24.3 descriptor equality ignores object key order but preserves array order and NaN equality
+PASS T25.1 v1 and P2 reconciliation produce equivalent state for shared valid UID fixtures
+PASS T25.2 v1 still behaves the same when loaded before and after P2 in a shared sandbox
+
+All 114 check groups passed.

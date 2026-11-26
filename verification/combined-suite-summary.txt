@@ -1,0 +1,12 @@
+tests/assembly-identity.test.cjs: 42 test groups passed
+tests/assembly-runtime-v2.test.cjs: All 114 check groups passed.
+tests/assembly-runtime-v2-real-propulsion.integration.test.cjs: 6 real-module integration checks passed
+tests/assembly-runtime-state-buffer-v2.test.cjs: All 32 P3 check groups passed.
+tests/assembly-runtime-transitions.test.cjs: All 23 P4 check groups passed.
+tests/assembly-runtime-transport-v2.test.cjs: 29 W3 transport check groups passed
+tests/assembly-runtime-body-capacity-v2.test.cjs: 19 W4 body-capacity check groups passed
+tests/assembly-runtime-fast-forward-gate-v2.test.cjs: 11 W5 Fast Forward gate check groups passed
+tests/assembly-runtime-worker-owner-v2.test.cjs: 18 W2 worker-owner check groups passed
+tests/assembly-runtime-worker-bootstrap-v2.test.cjs: 18 W1 worker-bootstrap check groups passed
+
+All listed test files and syntax checks exited 0.
