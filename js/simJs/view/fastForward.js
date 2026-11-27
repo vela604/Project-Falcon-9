@@ -479,6 +479,7 @@ try {
         w.postMessage({
       type: 'run',
       storageKeys: buildStorageKeys(),
+      cacheToken: _wBuildStampFF,
       fullState: {
         bodies: physData.bodies,
         activeBodyIndex: physData.activeBodyIndex,

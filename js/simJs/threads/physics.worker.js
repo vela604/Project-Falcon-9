@@ -51,6 +51,8 @@ if (typeof localStorage === 'undefined') {
 
 // ---- Loop state ----
 let bootstrapped = false;
+let heavyW1RoleStatus = { ok: false, errors: ['Heavy W1 role has not been validated.'] };
+let heavyEpochLease = null;
 let running = false;
 let paused = false;
 let trajectoryEnabled = false;
@@ -103,6 +105,61 @@ function clampMassFlowCommand(eng, cmd) {
   return Math.max(capped, eng.minMassFlowRate || 0);
 }
 
+
+// W1 accepts exactly one already-committed main-thread epoch lease. This
+// stores a normalized immutable value for W2; it does not create an owner.
+function _acceptHeavyW1EpochLease(rawLease) {
+  try {
+    if (!heavyW1RoleStatus.ok || !rawLease || typeof rawLease !== 'object' || Array.isArray(rawLease)) {
+      return { ok: false, errors: ['Physics W1 role or epoch lease is unavailable.'] };
+    }
+    const keys = Reflect.ownKeys(rawLease);
+    const expected = ['schemaVersion', 'previousHighWaterMark', 'epoch'];
+    if (keys.length !== expected.length || keys.some((key) => typeof key !== 'string' || !expected.includes(key))) {
+      return { ok: false, errors: ['Epoch lease shape is invalid.'] };
+    }
+    const values = Object.create(null);
+    for (const key of expected) {
+      const descriptor = Object.getOwnPropertyDescriptor(rawLease, key);
+      if (!descriptor || !('value' in descriptor)) return { ok: false, errors: ['Epoch lease contains an accessor.'] };
+      values[key] = descriptor.value;
+    }
+    if (values.schemaVersion !== 1 || !Number.isInteger(values.previousHighWaterMark) ||
+        values.previousHighWaterMark < 0 || values.previousHighWaterMark >= 0xFFFFFFFF ||
+        !Number.isInteger(values.epoch) || values.epoch !== values.previousHighWaterMark + 1 ||
+        values.epoch > 0xFFFFFFFF) {
+      return { ok: false, errors: ['Epoch lease sequence or version is invalid.'] };
+    }
+    if (heavyEpochLease) {
+      const sameLease = heavyEpochLease.schemaVersion === values.schemaVersion &&
+        heavyEpochLease.previousHighWaterMark === values.previousHighWaterMark &&
+        heavyEpochLease.epoch === values.epoch;
+      return sameLease
+        ? { ok: true, errors: [] }
+        : { ok: false, errors: ['A different epoch lease was already fixed for this worker lifetime.'] };
+    }
+    const identityName = ['Assembly', 'Identity'].join('');
+    const identity = globalThis[identityName];
+    if (!identity || typeof identity.makeInitialStamp !== 'function') {
+      return { ok: false, errors: ['P1 epoch validator is unavailable.'] };
+    }
+    const stampResult = identity.makeInitialStamp(values.epoch);
+    if (!stampResult || stampResult.ok !== true || !stampResult.value) {
+      return { ok: false, errors: ['P1 rejected the allocated worker epoch.'] };
+    }
+    heavyEpochLease = Object.freeze({
+      schemaVersion: values.schemaVersion,
+      previousHighWaterMark: values.previousHighWaterMark,
+      epoch: values.epoch,
+      initialStamp: stampResult.value,
+    });
+    globalThis.__ASSEMBLY_RUNTIME_EPOCH_LEASE__ = heavyEpochLease;
+    return { ok: true, errors: [] };
+  } catch (error) {
+    return { ok: false, errors: ['Epoch lease validation failed closed.'] };
+  }
+}
+
 // ---- Message handler ----
 self.onmessage = (e) => {
   const msg = e.data;
@@ -130,6 +187,26 @@ self.onmessage = (e) => {
         '../core/collision.js?v=1794753004879',
         '../core/stateBuffer.js?v=1794753004879'
       );
+
+
+      // Optional Heavy W1 import/validation stage. A failure here must never
+      // turn a healthy legacy F9 boot into the existing bootError path.
+      try {
+        const token = (typeof msg.cacheToken === 'string' && msg.cacheToken.length)
+          ? '?v=' + encodeURIComponent(msg.cacheToken) : '';
+        importScripts('../core/assemblyRuntimeWorkerBootstrapV2.js' + token);
+        const bootstrapApi = globalThis.AssemblyRuntimeWorkerBootstrapV2;
+        const loaded = bootstrapApi.loadRole({
+          role: 'physics',
+          root: globalThis,
+          cacheToken: msg.cacheToken,
+          loadScripts: (paths) => importScripts(...paths),
+        });
+        heavyW1RoleStatus = { ok: loaded.ok === true, errors: Array.isArray(loaded.errors) ? loaded.errors.slice() : ['W1 physics role returned malformed status.'] };
+      } catch (heavyError) {
+        heavyW1RoleStatus = { ok: false, errors: ['W1 physics-only imports or validation failed.'] };
+        console.warn('[physics_worker] Heavy W1 unavailable; continuing legacy F9 boot.', heavyError);
+      }
 
       bootstrapped = true;
 
@@ -184,7 +261,7 @@ self.onmessage = (e) => {
       encodeHotState(bootHotBuf, state.bodies);
       snap.hotBuffer = bootHotBuf.buffer;
 
-      self.postMessage({ type: 'ready', data: snap }, [bootHotBuf.buffer]);
+      self.postMessage({ type: 'ready', data: snap, heavyRoleStatus: heavyW1RoleStatus }, [bootHotBuf.buffer]);
 
       setTimeout(workerLoop, 0);
     } catch (err) {
@@ -196,6 +273,12 @@ self.onmessage = (e) => {
   }
 
   if (!bootstrapped) return; // ignore anything before hydration
+
+  if (msg.type === 'installHeavyEpochLease') {
+    const status = _acceptHeavyW1EpochLease(msg.lease);
+    self.postMessage({ type: 'heavyEpochLeaseAck', status });
+    return;
+  }
 
   // ---- PHASE 3: guidance worker connects here once, right after its own
   // boot (see workerBridge.js). e.ports[0] is one end of a MessageChannel

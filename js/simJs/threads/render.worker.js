@@ -99,12 +99,32 @@ self.onmessage = (e) => {
   '../view/lighting.js',
   '../view/render.js'
 );
-    
+
+
+    // Optional Heavy render-receiver validation. Legacy rendering remains ready
+    // even when any Heavy-only module is unavailable.
+    let heavyRoleStatus = { ok: false, errors: ['Heavy render role has not been validated.'] };
+    try {
+      const token = (typeof msg.cacheToken === 'string' && msg.cacheToken.length)
+        ? '?v=' + encodeURIComponent(msg.cacheToken) : '';
+      importScripts('../core/assemblyRuntimeWorkerBootstrapV2.js' + token);
+      const loaded = globalThis.AssemblyRuntimeWorkerBootstrapV2.loadRole({
+        role: 'render',
+        root: globalThis,
+        cacheToken: msg.cacheToken,
+        loadScripts: (paths) => importScripts(...paths),
+      });
+      heavyRoleStatus = { ok: loaded.ok === true, errors: Array.isArray(loaded.errors) ? loaded.errors.slice() : ['W1 render role returned malformed status.'] };
+    } catch (heavyError) {
+      heavyRoleStatus = { ok: false, errors: ['W1 render-only imports or validation failed.'] };
+      console.warn('[render.worker] Heavy render capability unavailable; continuing legacy rendering.', heavyError);
+    }
+
     initCanvas = function() {};
     resizeCanvas = function() {};
     
     bootstrapped = true;
-    self.postMessage({ type: 'ready' });
+    self.postMessage({ type: 'ready', heavyRoleStatus });
     return;
   }
   

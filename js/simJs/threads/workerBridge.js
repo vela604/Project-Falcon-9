@@ -108,12 +108,19 @@ else if (msg.type === 'replaceStateAck') {
   if (typeof FastForward !== 'undefined' && FastForward.onReplaceStateAck) {
     FastForward.onReplaceStateAck();
   }
+} else if (msg.type === 'heavyEpochLeaseAck') {
+  if (window.__heavyW1Coordinator && typeof window.__heavyW1Coordinator.onLeaseAcknowledgement === 'function') {
+    window.__heavyW1Coordinator.onLeaseAcknowledgement(msg.status);
+  }
 } else if (msg.type === 'fullStateError') {
   console.error('[bridge] captureFullState failed:', msg.message);
   if (typeof FastForward !== 'undefined' && FastForward.onFullState) {
     FastForward.onFullState(null);
   }
 } else if (msg.type === 'ready') {
+        if (window.__heavyW1Coordinator && typeof window.__heavyW1Coordinator.observePhysicsReady === 'function') {
+          window.__heavyW1Coordinator.observePhysicsReady(msg.heavyRoleStatus || { ok: false, errors: ['Physics worker omitted its W1 role status.'] });
+        }
         if (msg.data) applyStateSnapshot(msg.data);
         this.ready = true;
         
@@ -204,6 +211,7 @@ const _WORKER_HYDRATE_KEYS = [
   'rocketSim.componentLibrary.v1',
   'rocketSim.payloads.v1',
   'rocketSim.payloadSplitDone.v1',
+  'rocketSim.assemblies.v1',
 ];
 
 // ---- state mirror (mutated in place; physics.js's _makeState() proxies
@@ -369,7 +377,9 @@ payload.rcsSync = state.bodies.map(b => ({
 function hydrateWorkerFromLocalStorage() {
   const keys = {};
   _WORKER_HYDRATE_KEYS.forEach(k => { keys[k] = localStorage.getItem(k); });
-  WorkerBridge.sendImmediate({ type: 'hydrate', keys });
+  const cacheToken = (typeof window !== 'undefined' && typeof window.__WORKER_BUILD_STAMP === 'string')
+    ? window.__WORKER_BUILD_STAMP : null;
+  WorkerBridge.sendImmediate({ type: 'hydrate', keys, cacheToken });
 }
 
 // ============================================================================

@@ -75,6 +75,29 @@ importScripts(
   '../guidance/guidance-blocks.js?v=20241117-29',
   '../guidance/guidance.js?v=20241117-29'
 );
+
+
+    // Fast Forward is a separate legacy physics copy. W1 gives it W5 policy
+    // only; it never receives P1/P2/P3/P4 or a Heavy runtime owner.
+    try {
+      const token = (typeof msg.cacheToken === 'string' && msg.cacheToken.length)
+        ? '?v=' + encodeURIComponent(msg.cacheToken) : '';
+      importScripts('../core/assemblyRuntimeWorkerBootstrapV2.js' + token);
+      const loaded = globalThis.AssemblyRuntimeWorkerBootstrapV2.loadRole({
+        role: 'fastForward',
+        root: globalThis,
+        cacheToken: msg.cacheToken,
+        loadScripts: (paths) => importScripts(...paths),
+      });
+      globalThis.__HEAVY_FAST_FORWARD_W1_STATUS__ = {
+        ok: loaded.ok === true,
+        errors: Array.isArray(loaded.errors) ? loaded.errors.slice() : ['W1 Fast Forward role returned malformed status.'],
+      };
+    } catch (heavyError) {
+      globalThis.__HEAVY_FAST_FORWARD_W1_STATUS__ = { ok: false, errors: ['W1 Fast Forward policy import/validation failed.'] };
+      console.warn('[fastforward.worker] Heavy Fast Forward gate unavailable; legacy F9 path remains active.', heavyError);
+    }
+
     // [FF-BOOT] — confirm CONFIG.LANDING_PADS loaded from importScripts.
     // N=3 for fresh boot (LZ-1/2/3 defaults). Run-handler then overwrites
     // with captured pad set (N=4 for ASDS missions). Persistent diagnostic.

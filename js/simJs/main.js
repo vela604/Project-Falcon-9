@@ -436,7 +436,89 @@ if (legsBtn) {
 }
 
 
+
+// Falcon Heavy W1 capability coordination. This is intentionally separate
+// from legacy F9 boot: IndexedDB and every Heavy-only worker role are optional.
+function initialiseHeavyW1Coordinator() {
+  try {
+    const w1 = globalThis.AssemblyRuntimeWorkerBootstrapV2;
+    const epochApi = globalThis.AssemblyRuntimeEpochStoreV2;
+    if (!w1 || !epochApi) {
+      window.__heavyW1Status = { stage: 'unavailable', capabilityReady: false, errors: ['W1 main-thread modules are unavailable.'] };
+      return null;
+    }
+    const mainStatus = w1.validateRoleEnvironment({ role: 'main', root: globalThis });
+    const made = w1.createReadinessCoordinator({ epochStore: epochApi });
+    if (!mainStatus.ok || !made.ok) {
+      window.__heavyW1Status = { stage: 'unavailable', capabilityReady: false, errors: mainStatus.errors.concat(made.errors || []) };
+      return null;
+    }
+
+    const coordinator = made.coordinator;
+    coordinator.observeRoleStatus('main', mainStatus);
+    let epochFinished = false;
+    let deliverySent = false;
+
+    function publishStatus() {
+      window.__heavyW1Status = coordinator.getStatus();
+    }
+    function tryDeliverLease() {
+      if (deliverySent || !epochFinished) { publishStatus(); return; }
+      const claim = coordinator.claimLeaseForDelivery();
+      if (claim.ok) {
+        deliverySent = true;
+        // WorkerBridge queues this safely until the ordinary F9 ready event.
+        WorkerBridge.send({ type: 'installHeavyEpochLease', lease: claim.lease });
+      }
+      publishStatus();
+    }
+
+    const api = Object.freeze({
+      observePhysicsReady(status) {
+        coordinator.observeRoleStatus('physics', status);
+        tryDeliverLease();
+      },
+      observeRenderReady(status) {
+        coordinator.observeRoleStatus('render', status);
+        tryDeliverLease();
+      },
+      onLeaseAcknowledgement(status) {
+        coordinator.observeLeaseAcknowledgement(status);
+        publishStatus();
+      },
+      getStatus() { return coordinator.getStatus(); },
+    });
+    window.__heavyW1Coordinator = api;
+    publishStatus();
+
+    // Allocation starts asynchronously and never gates physics/render/F9 boot.
+    let storeResult;
+    try { storeResult = epochApi.createStore({ indexedDB: globalThis.indexedDB }); }
+    catch (error) { storeResult = { ok: false, errors: ['IndexedDB epoch-store initialisation threw.'] }; }
+    if (!storeResult || !storeResult.ok || !storeResult.store) {
+      epochFinished = true;
+      coordinator.observeEpochAllocation(storeResult || { ok: false, errors: ['Epoch store was unavailable.'] });
+      publishStatus();
+      return api;
+    }
+    storeResult.store.allocateWorkerEpoch().then((result) => {
+      epochFinished = true;
+      coordinator.observeEpochAllocation(result);
+      tryDeliverLease();
+    }).catch(() => {
+      epochFinished = true;
+      coordinator.observeEpochAllocation({ ok: false, errors: ['Durable worker epoch allocation failed.'] });
+      publishStatus();
+    });
+    return api;
+  } catch (error) {
+    window.__heavyW1Status = { stage: 'unavailable', capabilityReady: false, errors: ['W1 coordinator failed closed.'] };
+    return null;
+  }
+}
+
 function bootstrap() {
+  initialiseHeavyW1Coordinator();
   // Worker ko pehle spawn karo aur hydrate karo.
   WorkerBridge.init();
   hydrateWorkerFromLocalStorage();
@@ -460,7 +542,11 @@ function bootstrap() {
     
     renderWorker.onmessage = (e) => {
     const msg = e.data;
-    if (msg.type === 'dbg-bodies' || msg.type === 'dbg-bodies-error') {
+    if (msg.type === 'ready') {
+      if (window.__heavyW1Coordinator && typeof window.__heavyW1Coordinator.observeRenderReady === 'function') {
+        window.__heavyW1Coordinator.observeRenderReady(msg.heavyRoleStatus || { ok: false, errors: ['Render worker omitted its W1 role status.'] });
+      }
+    } else if (msg.type === 'dbg-bodies' || msg.type === 'dbg-bodies-error') {
   return;
 }
 
@@ -511,7 +597,9 @@ GuidanceBridge.onReady(() => {
       'rocketSim.componentLibrary.v1', 'rocketSim.payloads.v1',
       'rocketSim.payloadSplitDone.v1',
     ].forEach(k => { hydrateKeys[k] = localStorage.getItem(k); });
-    renderWorker.postMessage({ type: 'hydrate', keys: hydrateKeys });
+    const heavyCacheToken = (typeof window !== 'undefined' && typeof window.__WORKER_BUILD_STAMP === 'string')
+      ? window.__WORKER_BUILD_STAMP : null;
+    renderWorker.postMessage({ type: 'hydrate', keys: hydrateKeys, cacheToken: heavyCacheToken });
     
     // Send camera FIRST so it's already set when the init tick fires.
     renderWorker.postMessage({ type: 'camera', camera: { ...camera, zoom: camera.zoom * renderScale, planetZoom: camera.planetZoom } });
