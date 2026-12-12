@@ -104,6 +104,7 @@ function _cameraTargetIndex() {
 }
 function cameraWorldPosition() {
   if (camera.mode === 'planet') {
+    if (camera.fit) return { x: camera.fit.x, y: camera.fit.y }; // viewer smart zoom
     const pz = (typeof camera !== 'undefined' && Number.isFinite(camera.planetZoom)) ? camera.planetZoom : 1;
     if (pz > 1.01) {
       const b = state.bodies[_cameraTargetIndex()];
@@ -127,10 +128,18 @@ function cameraWorldPosition() {
   
   const cT = Math.cos(b.theta),
     sT = Math.sin(b.theta);
-  return {
+  const p = {
     x: b.rx - anchorH * sT,
     y: b.ry + anchorH * cT,
   };
+  // Viewer pages: ground never takes more than ~18% of the screen. Below that
+  // height the camera follows only horizontally; above it, it re-centres.
+  if (camera.groundClamp) {
+    const minR = CONFIG.EARTH_RADIUS + 0.32 * canvas.height * metersPerPixel();
+    const r = Math.hypot(p.x, p.y);
+    if (r > 0 && r < minR) { p.x *= minR / r; p.y *= minR / r; }
+  }
+  return p;
 }
 
 function cameraAngle() {
@@ -246,6 +255,84 @@ function drawSky(altitude) {
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   if (typeof SimLighting !== 'undefined') SimLighting.drawBackdrop(ctx, canvas, altitude);
+  if (camera.viewer && camera.mode === 'local') drawViewerSky(altitude);
+}
+
+// ---- Viewer-page sky: world-anchored clouds + faint motion specks ----
+const _rnd = (i, j) => { const v = Math.sin(i * 127.1 + j * 311.7) * 43758.5453; return v - Math.floor(v); };
+let _speckX = 0, _speckY = 0, _speckT = null;
+function drawViewerSky(altitude) {
+  const b = state.bodies[_cameraTargetIndex()];
+  if (!b) return;
+  const W = canvas.width, H = canvas.height, R = CONFIG.EARTH_RADIUS, mpp = metersPerPixel();
+  const r = Math.hypot(b.rx, b.ry) || 1, ux = b.rx / r, uy = b.ry / r;
+  // ground-relative velocity: right and up on screen
+  const vr = b.vx * ux + b.vy * uy, vt = b.vx * uy - b.vy * ux - CONFIG.EARTH_OMEGA * r;
+  const sp = Math.hypot(vr, vt);
+  if (camera.atmo && altitude < 25000) {
+    const spin = (CONFIG.LAUNCH_SITE_ANGLE_0 || 0) + CONFIG.EARTH_OMEGA * state.simTime;
+    const cam = cameraWorldPosition();
+    const camS = R * Math.atan2(Math.sin(Math.atan2(cam.x, cam.y) - spin), Math.cos(Math.atan2(cam.x, cam.y) - spin));
+    const cell = 700, span = Math.ceil(Math.min(60, (W * mpp) / cell / 2 + 2));
+    const mid = Math.round(camS / cell);
+    [900, 2200, 4500, 8000, 11000].forEach((h, k) => {
+      for (let i = mid - span; i <= mid + span; i++) {
+        if (_rnd(i, k) > 0.4) continue;
+        const a = spin + (i + _rnd(i, k + 9)) * cell / R, rr = R + h + (_rnd(i, k + 17) - 0.5) * 700;
+        const [x, y] = worldToScreen(rr * Math.sin(a), rr * Math.cos(a));
+        const w = (90 + 170 * _rnd(i, k + 3)) / mpp;
+        if (x < -w * 2 || x > W + w * 2 || y < -w || y > H + w || w < 2) continue;
+        for (let p = 0; p < 4; p++) {
+          const px = x + (p - 1.5) * w * 0.45, py = y - _rnd(i + p, k) * w * 0.16, pr = w * (0.35 + 0.3 * _rnd(i, p + k));
+          const g = ctx.createRadialGradient(px, py, 0, px, py, pr);
+          g.addColorStop(0, 'rgba(225,235,250,0.11)'); g.addColorStop(1, 'rgba(225,235,250,0)');
+          ctx.save(); ctx.translate(px, py); ctx.scale(1, 0.45); ctx.translate(-px, -py);
+          ctx.fillStyle = g; ctx.fillRect(px - pr, py - pr, pr * 2, pr * 2); ctx.restore();
+        }
+      }
+    });
+  }
+  // Specks show direction of travel at any zoom; speed is compressed so they never strobe.
+  const dt = _speckT === null ? 0 : Math.max(0, Math.min(0.1, state.simTime - _speckT));
+  _speckT = state.simTime;
+  // the followed pad and resting vehicles move with the ground: no specks
+  if (sp < 2 || b.__isVirtualPad || b.landed || b.crashed || b.settled) return;
+  const v = 55 * Math.log10(1 + sp / 8), sx = -vt / sp, sy = vr / sp, scale = W / Math.max(1, canvas.clientWidth || W / 2);
+  _speckX += sx * v * scale * dt; _speckY += sy * v * scale * dt;
+  ctx.save(); ctx.lineCap = 'round';
+  for (let i = 0; i < 45; i++) {
+    const depth = 0.4 + 0.6 * _rnd(i, 1);
+    const x = (((_rnd(i, 2) * W + _speckX * depth) % W) + W) % W;
+    const y = (((_rnd(i, 3) * H + _speckY * depth) % H) + H) % H;
+    const len = 1 + v * depth * 0.07;
+    ctx.strokeStyle = 'rgba(255,255,255,' + (0.08 + 0.2 * depth) + ')'; ctx.lineWidth = scale * depth;
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - sx * len * scale, y - sy * len * scale); ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// ---- Viewer-page planet view: atmosphere glow and layer boundaries ----
+function drawViewerAir(cx, cy, mpp) {
+  const R = CONFIG.EARTH_RADIUS, Rpx = R / mpp, top = (R + 100000) / mpp;
+  const g = ctx.createRadialGradient(cx, cy, Rpx, cx, cy, top);
+  g.addColorStop(0, 'rgba(110,175,255,0.55)'); g.addColorStop(0.5, 'rgba(70,120,230,0.2)'); g.addColorStop(1, 'rgba(60,90,200,0)');
+  ctx.save();
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, top, 0, Math.PI * 2); ctx.arc(cx, cy, Rpx, 0, Math.PI * 2, true); ctx.fill();
+  if (38000 / mpp > 6) {
+    const k = canvas.width / Math.max(1, canvas.clientWidth || canvas.width / 2);
+    ctx.lineWidth = k * 0.7; ctx.font = (9 * k) + 'px sans-serif'; ctx.textAlign = 'left';
+    [[12000, 'Troposphere'], [50000, 'Stratosphere'], [85000, 'Mesosphere'], [100000, 'Karman line']].forEach(([h, n], i) => {
+      const rr = (R + h) / mpp;
+      ctx.strokeStyle = 'rgba(190,220,255,0.28)'; ctx.beginPath(); ctx.arc(cx, cy, rr, 0, Math.PI * 2); ctx.stroke();
+      // label where the ring crosses a fixed column on screen
+      const x = canvas.width * (0.06 + 0.02 * i), dx = x - cx;
+      if (Math.abs(dx) < rr) {
+        const y = cy - Math.sqrt(rr * rr - dx * dx);
+        if (y > 40 * k && y < canvas.height - 10) { ctx.fillStyle = 'rgba(220,235,255,0.55)'; ctx.fillText(n, x, y - 2 * k); }
+      }
+    });
+  }
+  ctx.restore();
 }
 
 function lerpColor(a, b, t) {
@@ -479,6 +566,7 @@ function drawEarth() {
   ctx.beginPath();
   ctx.arc(cx, cy, Rpx, 0, Math.PI * 2);
   ctx.fill();
+  if (camera.viewer && camera.atmo && camera.mode === 'planet') drawViewerAir(cx, cy, mpp);
 }
 
 // ---------------------------------------------------------------------------
@@ -1809,6 +1897,7 @@ function drawPadMarkers() {
 // toward the active body if it's off-screen — so the user doesn't lose
 // track of it while watching the booster fall.
 function drawActiveBodyIndicator() {
+  if (camera.viewer) return; // viewer pages have no 'controlled body'
   const activeIdx = state.activeBodyIndex;
   const followingIdx = (typeof camera !== 'undefined' && Number.isFinite(camera.followBodyIndex)) ?
     camera.followBodyIndex : activeIdx;
@@ -4109,8 +4198,21 @@ function drawTrail() {
   ctx.restore();
 }
 
+let _vAt = 0, _vIdx = -1;
 function renderFrame() {
   if (!state.bodies || !state.bodies.length) return;
+  if (camera && camera.paused) return; // viewer: rendering off during fast-forward
+  if (camera && camera.viewer) {
+    // View-only 'take control': this pane's trajectory and markers follow its own body.
+    const i = _cameraTargetIndex(), tb = state.bodies[i];
+    if (tb && !tb.__isVirtualPad) {
+      state.activeBodyIndex = i;
+      if (showTrajectory && (i !== _vIdx || performance.now() - _vAt > 500)) {
+        _vIdx = i; _vAt = performance.now();
+        state.trajectory = computePredictedTrajectory(tb, 500, 1200);
+      }
+    }
+  }
   const b = state.bodies[state.activeBodyIndex];
   if (!b || !Number.isFinite(b.rx) || !Number.isFinite(b.ry)) return;
   if (!camera) return;
@@ -4136,6 +4238,7 @@ function renderFrame() {
   drawPredictedTrajectory();
   drawTrail();
   drawRocket();
+  drawPadLightOnBodies();
   return;
 }
 
@@ -4155,3 +4258,69 @@ drawGroundFx('back');
   drawSeparationFlash();
   drawPayloadReleaseCue();
   }
+// ---------------------------------------------------------------------------
+// Pad and landing-zone lamps lighting the vehicles near them (night only).
+// Additive light clipped to each body; strength falls off with distance from
+// the lamp, and the side facing the lamp is brighter.
+// ---------------------------------------------------------------------------
+function drawPadLightOnBodies() {
+  if (camera.mode !== 'local' || !state.bodies.length) return;
+  const night = _padLight(true).pal.night;
+  if (!(night > 0.02)) return;
+  const R = CONFIG.EARTH_RADIUS, mpp = metersPerPixel();
+  const spin = (CONFIG.LAUNCH_SITE_ANGLE_0 || 0) + CONFIG.EARTH_OMEGA * state.simTime;
+  // lamps in pad coordinates: x = metres east, y = height
+  const sites = [{ arc: 0, h: 0, color: '255,226,170', reach: 70, lamps: [[-19, 24], [19, 24], [40, 17]] }];
+  for (const p of CONFIG.LANDING_PADS || []) {
+    if (!p || p.enabled === false || !p.lights) continue;
+    const r = p.radiusM || 20, lamps = [];
+    for (const sg of [-1, 1]) for (const d of [1.9, 8.5]) lamps.push([sg * (r + d), 0.42]);
+    sites.push({ arc: p.arcOffsetM || 0, h: p.heightM || 0, color: '255,170,70', reach: Math.max(45, r * 1.8), lamps });
+  }
+  for (const b of state.bodies) {
+    if (!b || b.__isVirtualPad) continue;
+    const len = b.members && b.members.length
+      ? b.members.reduce((t, m) => t + (m.height || 0), 0) || 45 : (b.height || 5);
+    const wid = b.width || (b.members && b.members[0] && b.members[0].width) || 3.7;
+    const ax = -Math.sin(b.theta), ay = Math.cos(b.theta);   // base -> nose
+    const sx = Math.cos(b.theta), sy = Math.sin(b.theta);    // across the body
+    const [bx, by] = worldToScreen(b.rx, b.ry);
+    const [tx, ty] = worldToScreen(b.rx + ax * len, b.ry + ay * len);
+    const hw = Math.max(0.6, wid / 2 / mpp);
+    const [ex, ey] = worldToScreen(b.rx + sx * wid / 2, b.ry + sy * wid / 2);
+    const el = Math.hypot(ex - bx, ey - by) || 1, qx = (ex - bx) / el * hw, qy = (ey - by) / el * hw;
+    for (const site of sites) {
+      const a = spin + site.arc / R, ux = Math.sin(a), uy = Math.cos(a), rx = Math.cos(a), ry = -Math.sin(a);
+      const ox = (R + site.h) * ux, oy = (R + site.h) * uy;
+      if (Math.hypot(b.rx - ox, b.ry - oy) > 260) continue;
+      for (const [lx, lh] of site.lamps) {
+        const wx = ox + rx * lx + ux * lh, wy = oy + ry * lx + uy * lh;
+        const side = (wx - b.rx) * sx + (wy - b.ry) * sy >= 0 ? 1 : -1;
+        const SEG = 8;
+        for (let i = 0; i < SEG; i++) {
+          const f0 = i / SEG, f1 = (i + 1) / SEG, fm = (f0 + f1) / 2;
+          const d = Math.hypot(b.rx + ax * len * fm - wx, b.ry + ay * len * fm - wy);
+          const k = night * 0.42 / (1 + (d / site.reach) * (d / site.reach));
+          if (k < 0.008) continue;
+          const x0 = bx + (tx - bx) * f0, y0 = by + (ty - by) * f0;
+          const x1 = bx + (tx - bx) * f1, y1 = by + (ty - by) * f1;
+          const g = ctx.createLinearGradient(x0 + qx * side, y0 + qy * side, x0 - qx * side, y0 - qy * side);
+          g.addColorStop(0, 'rgba(' + site.color + ',' + k.toFixed(3) + ')');
+          g.addColorStop(1, 'rgba(' + site.color + ',' + (k * 0.12).toFixed(3) + ')');
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.moveTo(x0 + qx, y0 + qy); ctx.lineTo(x1 + qx, y1 + qy);
+          ctx.lineTo(x1 - qx, y1 - qy); ctx.lineTo(x0 - qx, y0 - qy);
+          ctx.closePath(); ctx.fill();
+          // bright rim on the edge that faces the lamp
+          ctx.strokeStyle = 'rgba(' + site.color + ',' + Math.min(0.9, k * 1.8).toFixed(3) + ')';
+          ctx.lineWidth = Math.max(1, hw * 0.22);
+          ctx.beginPath(); ctx.moveTo(x0 + qx * side, y0 + qy * side); ctx.lineTo(x1 + qx * side, y1 + qy * side); ctx.stroke();
+          ctx.restore();
+        }
+      }
+    }
+  }
+}

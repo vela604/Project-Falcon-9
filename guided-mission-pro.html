@@ -1,0 +1,1114 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>Guided Mission Pro</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles/simulation.css">
+<style>
+:root{--tx:#e9eff9;--dim:#7d8aa2;--line:rgba(255,255,255,.12);--gap:10px;color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px)}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+html,body{height:100%;margin:0;background:#000;color:var(--tx);font:12px/1.3 "Barlow Semi Condensed",system-ui,sans-serif;overflow:hidden}
+.app{height:100%;display:grid;gap:var(--gap);padding:var(--gap);box-sizing:border-box}
+.app[data-o="p"]{grid-template-rows:auto minmax(0,1fr) auto;grid-template-areas:"a" "m" "b"}
+.app[data-o="l"]{grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"a m b"}
+.dk{display:flex;gap:8px;align-items:center;justify-content:center;padding:8px 12px;border:1px solid var(--line);border-radius:18px;background:rgba(255,255,255,.04);backdrop-filter:blur(10px)}
+.dk.a{grid-area:a}.dk.b{grid-area:b}
+[data-o="p"] .dk{flex-wrap:wrap}[data-o="l"] .dk{flex-direction:column;justify-content:flex-start;align-items:stretch;padding:12px 10px;overflow-y:auto;width:112px}
+.grp{display:flex;gap:6px;align-items:center}[data-o="l"] .grp{flex-direction:column;align-items:stretch}[data-o="l"] .grp.r{flex-direction:row;justify-content:center}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:0}
+[data-o="l"] .dk .pill{height:auto;min-height:28px;flex-direction:column;gap:1px;padding:5px 8px;white-space:normal;text-align:center}
+button:focus-visible{outline:2px solid #9cc4ff;outline-offset:2px}button:disabled{opacity:.4;cursor:default}
+.pill{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:28px;padding:0 12px;border-radius:999px;border:1px solid var(--line);background:rgba(255,255,255,.06);white-space:nowrap}
+.pill small{color:var(--dim);font-size:10px;letter-spacing:.08em;text-transform:uppercase}
+.pill.on,.lb.on,.tab.on,.chip.on,.ib.on{background:rgba(255,255,255,.17);border-color:rgba(255,255,255,.4);color:#fff}
+.ib,.lb{width:30px;height:30px;display:grid;place-items:center;border-radius:50%;border:1px solid var(--line);background:rgba(255,255,255,.06)}
+.lb{border-radius:10px}.ib svg{width:14px;height:14px;fill:currentColor}.lb svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.2}
+.clk{text-align:center}.clk small{display:block;font-size:9px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim)}
+.clk b{font:500 14px "DM Mono",ui-monospace,Menlo,monospace;font-variant-numeric:tabular-nums;white-space:nowrap}
+.panes{grid-area:m;display:grid;gap:var(--gap);min-height:0;min-width:0}
+[data-o="p"] .panes[data-n="2"]{grid-template-rows:1fr 1fr}[data-o="l"] .panes[data-n="2"]{grid-template-columns:1fr 1fr}
+[data-o="p"] .panes[data-n="3"]{grid-template-columns:1fr 1fr;grid-template-rows:1.25fr 1fr}[data-o="p"] .panes[data-n="3"] .pane:first-child{grid-column:span 2}
+[data-o="l"] .panes[data-n="3"]{grid-template-columns:1.4fr 1fr;grid-template-rows:1fr 1fr}[data-o="l"] .panes[data-n="3"] .pane:first-child{grid-row:span 2}
+.panes[data-n="4"]{grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr}
+.pane{position:relative;overflow:hidden;background:#000;min-height:0;min-width:0;border-radius:18px;border:1px solid var(--line)}
+.pane canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.opt{position:absolute;left:0;right:0;top:0;display:flex;align-items:center;gap:8px;padding:9px 11px;background:linear-gradient(rgba(0,0,0,.6),rgba(0,0,0,0))}
+.sc{display:flex;gap:6px;align-items:center;flex:1;overflow-x:auto;scrollbar-width:none;min-width:0;padding:1px}.sc::-webkit-scrollbar{display:none}
+.tab,.chip{padding:3px 11px;border-radius:999px;border:1px solid rgba(255,255,255,.1);white-space:nowrap;color:var(--dim)}
+.tab{background:rgba(255,255,255,.07);backdrop-filter:blur(8px)}
+.vr{width:1px;height:14px;background:var(--line);margin:0 2px;flex:none}
+.zm{display:flex;gap:6px;flex:none}.rb{width:24px;height:24px;border-radius:50%;border:1px solid rgba(255,255,255,.32);background:rgba(0,0,0,.35);display:grid;place-items:center;font-size:15px;line-height:1}
+.pop{position:fixed;z-index:9;min-width:236px;padding:8px;border:1px solid var(--line);border-radius:14px;background:rgba(10,13,20,.88);backdrop-filter:blur(16px)}
+.pop[hidden]{display:none}.pop h6{margin:2px 8px 6px;font-weight:500;font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim)}
+.pop .it{display:flex;align-items:center;justify-content:space-between;width:100%;text-align:left;padding:8px 10px;border-radius:9px}
+.pop .it:hover:not(:disabled){background:rgba(255,255,255,.08)}.pop .it:disabled{color:var(--dim);cursor:default}.pop #glist .it.on{background:rgba(255,255,255,.14)}.pop small{color:var(--dim);margin-left:10px}
+.sw{width:28px;height:16px;border-radius:99px;background:rgba(255,255,255,.14);position:relative;flex:none}.sw:after{content:"";position:absolute;left:2px;top:2px;width:12px;height:12px;border-radius:50%;background:#9aa7bd;transition:left .15s}
+.it.on .sw{background:rgba(255,255,255,.55)}.it.on .sw:after{left:14px;background:#fff}
+.pr{display:flex;gap:6px;padding:4px 8px 2px}.pr .pill{flex:1;height:26px;padding:0}
+.kb{display:grid;grid-template-columns:auto 1fr;gap:5px 14px;padding:4px 10px 6px}.kb kbd{font:500 11px "DM Mono",monospace;padding:1px 7px;border-radius:6px;border:1px solid var(--line);background:rgba(255,255,255,.06);text-align:center}
+#toast{position:fixed;left:50%;bottom:calc(var(--gap) + 74px);transform:translateX(-50%);padding:7px 16px;border-radius:999px;border:1px solid var(--line);background:rgba(10,13,20,.88);backdrop-filter:blur(12px);opacity:0;pointer-events:none;transition:opacity .2s}#toast.on{opacity:1}
+
+/* the real sim UI stays in the DOM as the engine; only its modals and toasts are shown */
+#app{position:fixed;inset:0;z-index:60;visibility:hidden;pointer-events:none;background:none}
+#ffModal,#asdsModal,#gcmBackdrop,#eventToastHost{visibility:visible;pointer-events:auto}
+#viewport{position:fixed!important;left:0;top:0;width:64px!important;height:64px!important;overflow:hidden}
+#directionCanvas,.dbg-overlay,#guidePhaseTrack{display:none!important}
+body{background:#000}
+</style>
+</head>
+
+<body>
+<div class="app" id="gmpApp" data-o="p">
+<header class="dk a"><div class="grp r" id="lay"></div>
+<div class="grp"><button class="pill" id="gbtn"><small>Guidance</small><span id="gname">Orbital Mission GNC-V1</span></button><button class="pill" id="ubtn"><small>Unit</small><span>m/s</span></button><button class="pill" id="vbtn">View</button></div>
+<div class="grp r"><button class="ib" id="fsb" aria-label="Full screen" title="Full screen (F)"><svg viewBox="0 0 24 24"><path d="M4 9V4h5v2H6v3zM15 4h5v5h-2V6h-3zM20 15v5h-5v-2h3v-3zM9 20H4v-5h2v3h3z"/></svg></button><button class="ib" id="hbtn" aria-label="Keyboard shortcuts" title="Shortcuts (?)"><svg viewBox="0 0 24 24"><path d="M11 17h2v2h-2zM12 4a4.5 4.5 0 0 0-4.5 4.5h2a2.5 2.5 0 1 1 3.8 2.1c-1.2.8-1.8 1.4-1.8 3.4h2c0-1.3.4-1.6 1.2-2.1A4.5 4.5 0 0 0 12 4z"/></svg></button></div></header>
+<main class="panes" id="panes" data-n="3"></main>
+<footer class="dk b"><div class="clk"><small>Mission time</small><b id="clock">T+ 00:00.0</b></div>
+<div class="grp r"><button class="ib" id="play" aria-label="Start or stop" title="Start / stop (Space)"></button><button class="ib" id="rst" aria-label="Reset" title="Reset (R)"><svg viewBox="0 0 24 24"><path d="M12 5V2L7 6l5 4V7a5 5 0 1 1-5 5H5a7 7 0 1 0 7-7z"/></svg></button><button class="ib" id="ff" aria-label="Fast forward" title="Fast forward"><svg viewBox="0 0 24 24"><path d="M3 6l8 6-8 6zM12 6l8 6-8 6z"/></svg></button></div>
+<div class="grp"><button class="pill on" id="ef" title="Frame (E)">Earth-fixed</button><button class="pill on" id="tr" title="Trail (T)">Trail</button></div></footer>
+</div>
+<div class="pop" id="popG" hidden><h6>Guidance</h6><div id="glist"></div>
+<div class="pr"><button class="pill" id="geng">Engage</button><button class="pill" id="gab" disabled>Abort</button></div></div>
+<div class="pop" id="popV" hidden><h6>Display</h6><button class="it on" data-k="atm">Atmosphere<i class="sw"></i></button><button class="it" data-k="grid">Grid<i class="sw"></i></button><button class="it on" data-k="sun">Sun light<i class="sw"></i></button>
+<div class="pr" id="hrs"><button class="pill" data-h="6">06:00</button><button class="pill on" data-h="12">12:00</button><button class="pill" data-h="18">18:00</button><button class="pill" data-h="21">21:00</button></div></div>
+<div class="pop" id="popH" hidden><h6>Shortcuts</h6><div class="kb"><kbd>Space</kbd><span>Start / stop</span><kbd>R</kbd><span>Reset</span><kbd>G</kbd><span>Engage guidance</span><kbd>Shift A</kbd><span>Abort guidance</span><kbd>1 2 3 4</kbd><span>Screen layout</span><kbd>U</kbd><span>Speed unit</span><kbd>E</kbd><span>Earth-fixed / inertial</span><kbd>T</kbd><span>Trail</span><kbd>V</kbd><span>Velocity arrows</span><kbd>D</kbd><span>Distance arrows</span><kbd>+ -</kbd><span>Zoom</span><kbd>F</kbd><span>Full screen</span><kbd>?</kbd><span>This list</span></div></div>
+<div id="toast" role="status"></div>
+
+
+
+  <div id="app">
+    
+    <!-- ===================== Status / Toolbar ===================== -->
+    <div id="statusBar">
+      
+      <!-- ============ Row 1: brand + status (left) | checkboxes (right) ============ -->
+      <div class="tb-row">
+        <div class="tb-left">
+          <a class="tb-brand" href="index.html" title="Back to Rocket Sim home">
+            <span class="tb-brand-icon">🚀</span><span class="tb-brand-text">ROCKET SIM</span>
+          </a>
+          <div class="tb-sep"></div>
+          <div class="tb-group tb-status">
+            <span class="status-dot" id="statusDot"></span>
+            <span id="statusText">STOPPED</span>
+            <span class="tb-clock" id="missionClock">T+00:00.0</span>
+
+            <div style="display:flex;align-items:center;gap:6px;margin-right:6px;">
+
+              <span style="color:var(--dim);font-size:10.5px;font-family:'JetBrains Mono',monospace;">RES</span>
+
+              <select id="renderRes" style="background:#0a1220;color:#dbe6f5;border:1px solid #1c2b45;border-radius:4px;font-size:10.5px;padding:2px 4px;outline:none;font-family:'JetBrains Mono',monospace;cursor:pointer;">
+
+                <option value="0.5">LOW</option>
+
+                <option value="1">DEFAULT</option>
+
+                <option value="1.5">STANDARD</option>
+
+                <option value="2">HIGH</option>
+
+                <option value="2.5">ULTRA</option>
+
+                <option value="3">MAX</option>
+
+              </select>
+
+            </div>
+
+            <button class="btn" id="btnTimeEdit" title="Pad local time — click to change"><span id="padTimeIcon">☀</span><span id="padTimeLabel">--:--</span></button>
+          </div>
+        </div>
+        <div class="tb-right">
+          <div class="tb-group">
+            <label class="chip-toggle"><input type="checkbox" id="toggleGrid" checked><span>Grid</span></label>
+            <label class="chip-toggle"><input type="checkbox" id="toggleVectors" checked><span>Vectors</span></label>
+            <label class="chip-toggle"><input type="checkbox" id="toggleTrajectory"><span>Trajectory</span></label>
+            <label class="chip-toggle"><input type="checkbox" id="toggleTrail" checked><span>Trail</span></label>
+            <label class="chip-toggle"><input type="checkbox" id="toggleEarthFixed"><span>Earth-fixed</span></label>
+            <label class="chip-toggle"><input type="checkbox" id="toggleAtmosphere" checked><span>Atmosphere</span></label>
+            <label class="chip-toggle"><input type="checkbox" id="toggleSlosh" checked><span>Fuel slosh</span></label>
+            <label class="chip-toggle"><input type="checkbox" id="toggleImu"><span>IMU noise</span></label>
+            <label class="chip-toggle"><input type="checkbox" id="toggleSunLight" checked><span>Sun light</span></label>
+            <label class="chip-toggle"><input type="checkbox" id="toggleNightAssist" checked><span>Night assist</span></label>
+            </div>
+        </div>
+      </div>
+      
+      <!-- ============ Row 2: Start/Stop/Reset + Warp (left) | panel toggles (right) ============ -->
+      <div class="tb-row">
+        <div class="tb-left">
+          <div class="tb-group">
+            <button class="btn btn-start" id="btnStart"><span class="btn-ic">▶</span>Start</button>
+            <button class="btn btn-stop" id="btnStop"><span class="btn-ic">⏸</span>Stop</button>
+            <button class="btn btn-reset" id="btnReset"><span class="btn-ic">↺</span>Reset</button>
+          </div>
+          <div class="tb-sep"></div>
+<div class="tb-group">
+  <button class="btn" id="btnFastForward" title="Fast-forward the simulation"><span class="btn-ic">⏩</span>Fast Forward</button>
+  <button class="btn" id="btnGuideAbort" style="display:none;border-color:var(--danger);color:var(--danger);" title="Abort the running guidance — releases all controls back to the human">
+    <span class="btn-ic">⏹</span>Abort Guidance
+  </button>
+</div>
+<div class="tb-sep"></div>
+<div class="tb-group">
+  <button class="btn" id="btnRecordData" title="Start recording per-second telemetry — leave this tab focused while running"><span class="btn-ic">⏺</span>Record</button>
+  <button class="btn" id="btnDownloadData" disabled title="Download recorded telemetry as JSON"><span class="btn-ic">⬇</span>Download</button>
+</div>
+        </div>
+        <div class="tb-right">
+          <div class="tb-group">
+            <button class="btn panel-toggle-btn" id="btnMergePanel"><span class="btn-ic">⚙</span>Engines</button>
+            <button class="btn panel-toggle-btn" id="btnSidePanel"><span class="btn-ic">🛰</span>Rocket</button>
+            <button class="btn panel-toggle-btn" id="btnFuelPanel" style="display:none"><span class="btn-ic">⛽</span>Fueling</button>
+            <button class="btn panel-toggle-btn" id="btnWindPanel"><span class="btn-ic">🌬</span>Wind</button>
+            <button class="btn panel-toggle-btn" id="btnGraphPanel"><span class="btn-ic">📈</span>Graphs</button>
+            <button class="btn panel-toggle-btn" id="btnGlossary"><span class="btn-ic">ⓘ</span>Info</button>
+          </div>
+        </div>
+      </div>
+      
+    </div>
+    
+    <!-- ===================== Viewport ===================== -->
+    <div id="viewport">
+      <canvas id="simCanvas"></canvas>
+
+      <!-- Pad local-time panel (SimLighting) -->
+      <div id="timeBar">
+        <div class="tbar-head"><span class="tbar-title">☀ PAD LOCAL TIME</span><span id="timeBarValue">06:03</span><button class="tbar-close" id="timeBarClose">✕</button></div>
+        <input type="range" id="timeSlider" min="0" max="1439" step="1" value="363">
+        <div class="tbar-presets">
+          <button class="btn" data-hour="6">🌅 06:00</button><button class="btn" data-hour="12">☀ 12:00</button>
+          <button class="btn" data-hour="18">🌇 18:00</button><button class="btn" data-hour="21">🌙 21:00</button>
+        </div>
+        <div class="tbar-info"><span id="timeBarPhase">—</span><span id="timeBarLaunch">—</span></div>
+      </div>
+      
+      <!-- Telemetry (compact notation) -->
+      <div id="teleHandle" title="Toggle Telemetry">◀</div>
+  <div id="telemetryPanel">
+    <div class="tele-head">
+      <span>TELEMETRY</span>
+      <button type="button" id="teleToggleCompact" class="tele-toggle-btn" title="Toggle Details">Less</button>
+    </div>
+    <div id="tele-collapsed">
+      <div class="tele-row"><span class="tele-sym">Altitude</span><span class="tele-val" id="tc-alt">0 km</span></div>
+      <div class="tele-row"><span class="tele-sym">Downrange</span><span class="tele-val" id="tc-x">0 km</span></div>
+      <div class="tele-row"><span class="tele-sym">Apogee</span><span class="tele-val" id="tc-apo">0 km</span></div>
+      <div class="tele-row"><span class="tele-sym">Perigee</span><span class="tele-val" id="tc-peri">0 km</span></div>
+      <div class="tele-row"><span class="tele-sym">Velocity</span><span class="tele-val" id="tc-v">0 km/s</span></div>
+      <div class="tele-row"><span class="tele-sym">Thrust</span><span class="tele-val" id="tc-thr">0 kN</span></div>
+      <div class="tele-row"><span class="tele-sym">G-Force</span><span class="tele-val" id="tc-gf">0</span></div>
+      <div class="tele-row"><span class="tele-sym">Attitude</span><span class="tele-val" id="tc-theta">0°</span></div>
+      <div class="tele-row"><span class="tele-sym">Omega</span><span class="tele-val" id="tc-omega">0°/s</span></div>
+      <div class="tele-row"><span class="tele-sym">AoA</span><span class="tele-val" id="tc-aoa">0°</span></div>
+      <div class="tele-row"><span class="tele-sym">Gimbal</span><span class="tele-val" id="tc-gimbal">0°</span></div>
+      <div class="tele-row"><span class="tele-sym">Fuel</span><span class="tele-val" id="tc-fuel">0%</span></div>
+      <div class="tele-row"><span class="tele-sym">Gravity</span><span class="tele-val" id="tc-g">0 m/s²</span></div>
+      <div class="tele-row"><span class="tele-sym">Density</span><span class="tele-val" id="tc-rho">0 kg/m³</span></div>
+    </div>
+    <div id="tele-extended">
+      <div class="tele-grid">
+        <div class="tele-row"><span class="tele-sym">x</span><span class="tele-val" id="t-x">0</span></div>
+        <div class="tele-row"><span class="tele-sym">h</span><span class="tele-val" id="t-h">0</span></div>
+        <div class="tele-row"><span class="tele-sym">ha</span><span class="tele-val" id="t-apogee">0</span></div>
+        <div class="tele-row"><span class="tele-sym">hp</span><span class="tele-val" id="t-perigee">0</span></div>
+        <div class="tele-row"><span class="tele-sym">ε</span><span class="tele-val" id="t-energy">—</span></div>
+        <div class="tele-row"><span class="tele-sym">va</span><span class="tele-val" id="t-vapo">0</span></div>
+        <div class="tele-row"><span class="tele-sym">v</span><span class="tele-val" id="t-v">0</span></div>
+        <div class="tele-row"><span class="tele-sym">vr</span><span class="tele-val" id="t-vr">0</span></div>
+        <div class="tele-row"><span class="tele-sym">vt</span><span class="tele-val" id="t-vt">0</span></div>
+        <div class="tele-row"><span class="tele-sym">θ</span><span class="tele-val" id="t-theta">0</span></div>
+        <div class="tele-row"><span class="tele-sym">ω</span><span class="tele-val" id="t-omega">0</span></div>
+        <div class="tele-row"><span class="tele-sym">m</span><span class="tele-val" id="t-m">0</span></div>
+        <div class="tele-row"><span class="tele-sym">mf</span><span class="tele-val" id="t-mf">0</span></div>
+        <div class="tele-row"><span class="tele-sym">Ft</span><span class="tele-val" id="t-Ft">0</span></div>
+        <div class="tele-row"><span class="tele-sym">Δv</span><span class="tele-val" id="t-dv">—</span></div>
+        <div class="tele-row"><span class="tele-sym">γ</span><span class="tele-val" id="t-gimbal">0</span></div>
+        <div class="tele-row"><span class="tele-sym">τ</span><span class="tele-val" id="t-torque">0</span></div>
+        <div class="tele-row"><span class="tele-sym">α</span><span class="tele-val" id="t-aoa">0</span></div>
+        <div class="tele-row"><span class="tele-sym">g</span><span class="tele-val" id="t-g">0</span></div>
+        <div class="tele-row"><span class="tele-sym">ρ</span><span class="tele-val" id="t-rho">0</span></div>
+        <div class="tele-row"><span class="tele-sym">D↑</span><span class="tele-val" id="t-duty">0%</span></div>
+        <div class="tele-row"><span class="tele-sym">TWR</span><span class="tele-val" id="t-twr">0</span></div>
+        <div class="tele-row"><span class="tele-sym">B</span><span class="tele-val" id="t-bodies">1</span></div>
+        <div class="tele-row"><span class="tele-sym">hc</span><span class="tele-val" id="t-com">0</span></div>
+        <div class="tele-row"><span class="tele-sym">slosh</span><span class="tele-val" id="t-slosh">0</span></div>
+        <div class="tele-row"><span class="tele-sym">I</span><span class="tele-val" id="t-moi">0</span></div>
+      </div>
+      <div class="tele-head tele-head-bodies" style="margin-top:10px;">BODIES</div>
+      <div id="t-bodyList" class="tele-body-list"></div>
+    </div>
+  </div>
+
+<div id="directionHUD">
+    <canvas id="directionCanvas"></canvas>
+  </div>
+
+  <!-- Special-event toasts (top-center, below direction HUD) -->
+  <div id="eventToastHost"></div>
+
+  
+  <!-- Bottom control cluster -->
+      <div id="bottomControls">
+        <div class="bc-inner">
+          <div id="slidersLeft" class="slider-rack"></div>
+          
+          <div class="center-cluster">
+            <div class="cc-row cc-top">
+              <button class="dir-btn corner-btn" id="rcsNW" data-dir="nw" title="RCS NW"><span class="corner-icon"></span></button>
+              <button class="dir-btn" id="rcsN" title="RCS Up">▲</button>
+              <button class="dir-btn corner-btn" id="rcsNE" data-dir="ne" title="RCS NE"><span class="corner-icon"></span></button>
+            </div>
+            
+            <div class="cc-row cc-mid">
+              <button class="dir-btn" id="rcsW" title="RCS Left">◀</button>
+              
+              <div class="cc-inner">
+                <div class="cc-inner-col">
+                  <button class="rot-btn gimbal" id="gimbalACW" title="Gimbal ACW">⟲</button>
+                  <button class="rot-btn rcs" id="rcsACW" title="RCS Rotate ACW">⟲</button>
+                </div>
+                <div class="thrust-col">
+                  <div id="centerThrustValue">0%</div>
+                  <input type="range" id="centerThrustSlider" min="0" max="100" value="0">
+                  <div class="thrust-quick-row">
+                    <button class="thrust-quick-btn" id="btnFullThrottle" title="Full throttle">MAX</button>
+                    <button class="thrust-quick-btn off" id="btnEngineOff" title="Engine off">OFF</button>
+                  </div>
+                  <div class="thrust-col-label">MAIN</div>
+                </div>
+                <div class="cc-inner-col">
+                  <button class="rot-btn gimbal" id="gimbalCW" title="Gimbal CW">⟳</button>
+                  <button class="rot-btn rcs" id="rcsCW" title="RCS Rotate CW">⟳</button>
+                </div>
+              </div>
+              
+              <button class="dir-btn" id="rcsE" title="RCS Right">▶</button>
+            </div>
+            
+            <div class="cc-row cc-bottom">
+              <button class="dir-btn corner-btn" id="rcsSW" data-dir="sw" title="RCS SW"><span class="corner-icon"></span></button>
+              <button class="dir-btn" id="rcsS" title="RCS Down">▼</button>
+              <button class="dir-btn corner-btn" id="rcsSE" data-dir="se" title="RCS SE"><span class="corner-icon"></span></button>
+            </div>
+          </div>
+          
+          <div id="slidersRight" class="slider-rack"></div>
+        </div>
+      </div>
+      
+      <!-- ===================== Panel dock (right side, stacks — no overlap) ===================== -->
+      <div id="panelDock">
+        
+        <!-- Engine merge / octaweb diagram panel -->
+        <div class="panel" id="mergePanel" data-pause-sim="true">
+          <div class="panel-header"><span class="panel-title">⚙ ENGINE GROUPS</span><button class="panel-close" data-target="mergePanel">✕</button></div>
+          <svg id="mergeSvg" width="180" height="180" viewBox="0 0 180 180"></svg>
+          <div class="merge-mode-row">
+            <button class="btn active" id="mergeModeSymmetric">Symmetric</button>
+            <button class="btn" id="mergeModeAsymmetric">Asymmetric</button>
+          </div>
+          <div class="panel-hint">Tap two engine dots to merge them onto one slider.</div>
+          <div id="mergeLegend"></div>
+          <button class="btn btn-block" id="btnResetMerges">Reset Merges</button>
+        </div>
+        
+        <!-- Rocket figure side panel — open by default, user asked to keep this nearly always visible -->
+        <div class="panel" id="sidePanel" style="display:block;">
+          <div class="panel-header"><span class="panel-title">🛰 ROCKET FIGURE</span><button class="panel-close" data-target="sidePanel">✕</button></div>
+          <canvas id="figureCanvas" width="260" height="260"></canvas>
+          <div class="panel-subtitle">BASAL VIEW (engines)</div>
+          <canvas id="basalCanvas" width="260" height="260"></canvas>
+        </div>
+        
+        <!-- Wind panel -->
+        <div class="panel" id="windPanel">
+          <div class="panel-header"><span class="panel-title">🌬 WIND</span><button class="panel-close" data-target="windPanel">✕</button></div>
+          <label class="chip-toggle chip-toggle-block"><input type="checkbox" id="windEnabled"><span>Enabled</span></label>
+          <canvas id="windCompass"></canvas>
+          <div class="field-row">
+  <div class="field-label"><span>Speed</span><span id="windSpeedLabel">0 m/s (0 km/h)</span></div>
+  <input type="range" id="windSpeed" min="0" max="60" value="0">
+</div>
+          <div class="field-row">
+            <div class="field-label"><span>Direction</span><span id="windDirLabel">0°</span></div>
+            <input type="range" id="windDir" min="0" max="360" value="0">
+          </div>
+        </div>
+        
+        <!-- Fueling panel — only accessible when the rocket is on the pad,
+     stationary, engines off. Refuels the whole stack. -->
+        <div class="panel" id="fuelPanel">
+          <div class="panel-header"><span class="panel-title">⛽ FUELING</span><button class="panel-close" data-target="fuelPanel">✕</button></div>
+          <div class="fuel-hint" id="fuelHint">Refueling available on the pad.</div>
+          <div class="field-row">
+            <div class="field-label"><span>Fuel load</span><span id="fuelPercentLabel">60%</span></div>
+            <input type="range" id="fuelSlider" min="0" max="100" value="60">
+          </div>
+          <div class="fuel-readout">
+            <div class="fr-row"><span>Fuel mass</span><span id="fuelReadMass">—</span></div>
+            <div class="fr-row"><span>Total mass</span><span id="fuelReadTotal">—</span></div>
+            <div class="fr-row"><span>Max thrust</span><span id="fuelReadThrust">—</span></div>
+            <div class="fr-row"><span>Weight</span><span id="fuelReadWeight">—</span></div>
+            <div class="fr-row"><span>TWR</span><span id="fuelReadTWR">—</span></div>
+          </div>
+          <div class="fuel-warn" id="fuelWarn" style="display:none;">⚠ TWR below 1 — this rocket can't lift off.</div>
+        </div>
+        
+        <!-- Graphs panel (pauses sim while open) -->
+        <div class="panel" id="graphPanel">
+          <div class="panel-header"><span class="panel-title">📈 LIVE GRAPHS</span><button class="panel-close" data-target="graphPanel">✕</button></div>
+          <div class="graph-block">
+            <div class="graph-label">Altitude</div><canvas class="mini-graph" id="graphAlt"></canvas>
+          </div>
+          <div class="graph-block">
+            <div class="graph-label">Velocity</div><canvas class="mini-graph" id="graphVel"></canvas>
+          </div>
+                    <div class="graph-block">
+            <div class="graph-label">Thrust</div><canvas class="mini-graph" id="graphThrust"></canvas>
+          </div>
+          <div class="graph-block">
+            <div class="graph-label">Dynamic pressure Q (kPa)</div><canvas class="mini-graph" id="graphQ"></canvas>
+          </div>
+          <div class="graph-block">
+            <div class="graph-label">Slosh offset (cm)</div><canvas class="mini-graph" id="graphSlosh"></canvas>
+          </div>
+</div>
+        </div>
+        
+        <!-- Glossary / info panel -->
+        <div class="panel" id="glossaryPanel">
+          <div class="panel-header"><span class="panel-title">ⓘ NOTATION GLOSSARY</span><button class="panel-close" data-target="glossaryPanel">✕</button></div>
+          <div id="glossaryList"></div>
+        </div>
+        
+      </div>
+      
+      <div id="leftToolbar">
+        <div class="lt-wrapper">
+          <div class="lt-content">
+            
+            <div class="lt-section">
+              <button class="lt-btn" id="btnFollow" title="Local view (follow rocket)">Local View</button>
+              <button class="lt-btn" id="btnFree" title="Planet view">Planet View</button>
+            </div>
+            
+            <div class="lt-sep"></div>
+            
+            <div class="lt-section lt-row">
+              <button class="lt-btn lt-btn-sq" id="btnZoomIn" title="Zoom in">+</button>
+              <button class="lt-btn lt-btn-sq" id="btnZoomOut" title="Zoom out">−</button>
+            </div>
+            
+            <div class="lt-sep"></div>
+            
+            <div class="lt-section">
+              <label class="lt-label" for="followBodySelect">Follow</label>
+              <select id="followBodySelect" class="lt-select">
+                <option value="0">Active</option>
+              </select>
+            </div>
+            
+            <div class="lt-sep"></div>
+            
+            <div class="lt-section">
+              <button class="lt-btn" id="btnTakeControl" disabled title="Take control of another body">Take Control</button>
+            </div>
+            
+            <div class="lt-sep lt-sep-strong"></div>
+            
+            <div class="lt-section">
+  <button class="lt-btn" id="btnLegs" title="Deploy / stow landing legs">Deploy Legs</button>
+  <button class="lt-btn" id="btnDeployGridFins" title="Deploy / stow grid fins">Deploy Grid Fins</button>
+  <button class="lt-btn" id="btnSeparate" title="Separate stage">Separate Stage</button>
+  <button class="lt-btn" id="btnSplitFairing" title="Split fairing">Split Fairing</button>
+  <button class="lt-btn" id="btnReleasePayload" title="Release payload">Release Payload</button>
+</div>
+
+<div class="lt-section lt-row" id="gridFinControlGroup" style="display:none;">
+  <button class="lt-btn lt-btn-sq" id="gridFinACW" title="Deflect F/B fins (+deg ACW)">⟲</button>
+  <button class="lt-btn lt-btn-sq" id="gridFinCW" title="Deflect F/B fins (−deg CW)">⟳</button>
+</div>
+
+<div class="lt-sep lt-sep-strong"></div>
+
+<div class="lt-section">
+  <button class="lt-btn lt-btn-danger" id="btnEjectPayload" title="Emergency payload eject — splits fairing and deploys cargo at high velocity">Emergency Eject</button>
+</div>
+            
+          </div>
+                 <button id="leftToolbarToggle" class="lt-handle" title="Toggle tools">›</button>
+        </div>
+        </div>
+        
+        <!-- ===================== Right toolbar — guidance ===================== -->
+        <div id="rightToolbar">
+          <div class="rt-wrapper">
+            <button id="rightToolbarToggle" class="rt-handle" title="Toggle guidance">‹</button>
+            <div class="rt-content">
+                            <div class="rt-section">
+  <button class="rt-btn rt-btn-config" id="btnGuideConfig">⚙ Guidance System</button>
+  <button class="rt-btn" id="btnTogglePhaseTrack" title="Toggle Mission Phases visibility">📋 Mission Phases</button>
+  <button class="rt-btn" id="btnDeployASDS" title="Deploy Autonomous Spaceport Drone Ship at specified downrange offset" style="border-color: rgba(120,175,235,0.5); color: #78afeb;">🛳 Deploy ASDS</button>
+</div>
+              <div class="rt-sep"></div>
+              <div class="rt-section rt-row">
+                <button class="rt-btn rt-btn-start" id="btnGuideStart">▶ Start</button>
+                <button class="rt-btn rt-btn-stop" id="btnGuideStop">■ Stop</button>
+              </div>
+              <div class="rt-sep"></div>
+                <div class="rt-status">
+    <div class="rt-status-row"><span>Status</span><span id="guideStatusText">—</span></div>
+    <div class="rt-status-row"><span>Ticks</span><span id="guideStatusTicks">0</span></div>
+      </div>
+  </div>
+                  </div>
+        </div>
+        
+        </div>
+        
+        <!-- Floating mission-phase checkpoint panel. Lives OUTSIDE the
+           right toolbar — pinned to the bottom-right corner of the
+           viewport, anchored below the toolbar's vertical range. Hidden
+           until a guide starts; populated by controls.js's
+           _renderPhaseTrack(). -->
+        <div id="guidePhaseTrack" style="display:none;">
+          <div class="gpt-header">
+            <span class="gpt-title">MISSION PHASES</span>
+            <span class="gpt-count" id="guidePhaseCount">0/0</span>
+          </div>
+          <div class="gpt-list" id="guidePhaseList"></div>
+          <button type="button" class="gpt-record-btn" id="btnRecordMission" title="Record current mission data for future predictions">📸 Record Mission</button>
+        </div>
+        </div>
+        
+        <!-- ============================================================
+   Script load order — worker architecture
+  
+  <!-- ============================================================
+     Script load order — worker architecture
+     ============================================================
+     Main thread keeps ALL the same modules loaded as before, because
+     rendering, telemetry, and the figure panel still read from `state`,
+     `ENGINES`, `legs`, `rcsCmd`, etc. What's different is that
+     `physicsStep()` is never called on the main thread — the physics
+     runs inside `physics.worker.js`, and `workerBridge.js` keeps the
+     main-thread `state` mirror in sync with the worker's snapshot.
+
+     Order matters:
+       1. Data layer + config (componentLibrary → fleet → config)
+       2. Sim-side modules that DEFINE state/proxies (environment,
+          vehicle→ENGINES, rcs→rcsCmd, physics→state+legs)
+       3. workerBridge — must be after physics.js so `state` exists
+          when the snapshot handler tries to write into it
+       4. Everything else (controls, art, render, telemetry, main)
+     ============================================================ -->
+  
+  <!-- ============================================================
+     Script load order — worker architecture
+     ============================================================ -->
+  
+    <!-- ============================================================
+       Guidance System modal — full-screen backdrop blur, centered card,
+       scrollable content. Opens via the ⚙ button in the right toolbar.
+       Structure:
+         - top: guidance dropdown + preset dropdown
+         - middle: constants form (Important section on top, then
+           nested groups for everything else) — OR a "no tunable
+           constants" empty state for guides without config
+         - inline expansion panels: Paste JSON, Save as preset
+         - footer: Reset | Paste | Export | Save | Apply
+       All wiring in controls.js.
+       ============================================================ -->
+  <div id="gcmBackdrop" class="gcm-backdrop" style="display:none;">
+    <div class="gcm-card" role="dialog" aria-modal="true" aria-label="Guidance System">
+      <div class="gcm-header">
+        <div class="gcm-title">⚙ GUIDANCE SYSTEM</div>
+        <button class="gcm-close" id="gcmClose" title="Close" aria-label="Close">✕</button>
+      </div>
+
+      <div class="gcm-body">
+        <!-- ───────────── top controls ───────────── -->
+        <div class="gcm-top-controls">
+          <div class="gcm-top-field">
+            <label for="gcmGuideSelect">Guidance</label>
+            <select id="gcmGuideSelect"></select>
+          </div>
+          <div class="gcm-top-field">
+            <label for="gcmPresetSelect">Preset</label>
+            <select id="gcmPresetSelect"></select>
+          </div>
+        </div>
+
+        <div class="gcm-hint" id="gcmConfigNote">—</div>
+
+        <!-- ───────────── main fields view ───────────── -->
+        <div id="gcmFieldsHost" class="gcm-fields"></div>
+
+        <!-- ───────────── "no tunable constants" empty state ───────────── -->
+        <div id="gcmNoConfig" class="gcm-empty" style="display:none;">
+          This guidance has no tunable constants.
+        </div>
+
+        <!-- ───────────── paste JSON sub-view ───────────── -->
+        <div id="gcmPastePanel" class="gcm-subpanel" style="display:none;">
+          <div class="gcm-subpanel-title">Paste constants JSON</div>
+          <div class="gcm-subpanel-hint">
+            Shape must match this guidance's schema exactly — every key
+            present, no extras, all values the correct type.
+          </div>
+          <textarea id="gcmPasteText" rows="12" spellcheck="false"
+            placeholder='{ "TARGET_ORBIT_ALT_KM": 320, "ASCENT": { ... } }'></textarea>
+          <div id="gcmPasteError" class="gcm-error" style="display:none;"></div>
+          <div class="gcm-subpanel-actions">
+            <button class="gcm-btn" id="gcmPasteCancel">Cancel</button>
+            <button class="gcm-btn gcm-btn-accent" id="gcmPasteConfirm">Validate &amp; Fill Fields</button>
+          </div>
+        </div>
+
+        <!-- ───────────── save-as-preset sub-view ───────────── -->
+        <div id="gcmSavePanel" class="gcm-subpanel" style="display:none;">
+          <div class="gcm-subpanel-title">Save as preset</div>
+          <div class="gcm-subpanel-hint">
+            Saves the current field values as a named preset in your local
+            storage. Default presets cannot be edited — use Duplicate
+            instead from the presets page.
+          </div>
+          <label class="gcm-sub-label" for="gcmSaveName">Name</label>
+          <input type="text" id="gcmSaveName" maxlength="80" placeholder="My F9 LEO — tuned">
+          <label class="gcm-sub-label" for="gcmSaveDesc">Description (optional)</label>
+          <textarea id="gcmSaveDesc" rows="2" maxlength="400"
+            placeholder="What changed and why."></textarea>
+          <label class="gcm-sub-label" for="gcmSaveTags">Tags (comma-separated, optional)</label>
+          <input type="text" id="gcmSaveTags" maxlength="200" placeholder="wind-safe, fuel-efficient">
+          <div id="gcmSaveError" class="gcm-error" style="display:none;"></div>
+          <div class="gcm-subpanel-actions">
+            <button class="gcm-btn" id="gcmSaveCancel">Cancel</button>
+            <button class="gcm-btn gcm-btn-accent" id="gcmSaveConfirm">Save Preset</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="gcm-footer">
+        <div class="gcm-footer-left">
+          <button class="gcm-btn" id="gcmReset" title="Load the code-default values into the fields">
+            ↺ Reset to default
+          </button>
+        </div>
+        <div class="gcm-footer-right">
+          <button class="gcm-btn" id="gcmPasteBtn">Paste JSON</button>
+          <button class="gcm-btn" id="gcmExportBtn">Export JSON</button>
+          <button class="gcm-btn" id="gcmSaveBtn">Save as preset</button>
+          <button class="gcm-btn gcm-btn-primary" id="gcmApply">Apply</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+      <!-- Center-screen farewell message — driven by guidance phase transitions.
+     Appears during the suicide-burn sequence; see controls.js's
+     onGuidanceStatus for the trigger logic. -->
+<div id="farewellMsg" aria-live="polite"></div>
+
+<!-- Hidden guide selector. Was previously the visible dropdown at the top
+     of the right toolbar; now the Guidance System modal is the single
+     source of truth for which guide is active. This element is kept in
+     the DOM (hidden) because existing code (Start/Stop buttons,
+     fastForward, boot-time default sync) reads from #guideSelect by id.
+     The modal writes its selection back here on change. -->
+<select id="guideSelect" style="display:none;">
+  <option value="">(none)</option>
+  <option value="testGuide">Test — Torque Balance — FAILED</option>
+<option value="predictiveTorque">Predictive Torque Cancel — FAILED</option>
+<option value="predictivePlus">Predictive + PID — FAILED</option>
+<option value="predictivePlusAoA">Predictive + PID + AoA Impulse</option>
+<option value="predictivePlusAoAPush">Predictive + PID + AoA + East Push — FAILED</option>
+  <option value="predictVerifier">Verify: Prediction Accuracy</option>
+  <option value="gimbalPredictive2">Gimbal: 2-tick Predictive</option>
+  <option value="ascentRR">Ascent — Rotate-Rest</option>
+  <option value="ascentAoaHold">Ascent — AoA Hold</option>
+  <option value="leoInsertion">LEO Insertion — FAILED</option>
+  <option value="leoInsertionV2">LEO Insertion V2</option>
+<option value="orbitalMissionGNCV1" selected>Orbital Mission GNC-V1</option>
+</select>
+  
+  <!-- ============================================================
+       Deploy ASDS modal — custom input (not browser alert/prompt).
+       Collects downrange offset (meters) + shows validation errors inline.
+       ============================================================ -->
+<div id="asdsModal" style="display:none;position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:9999;background:#0d1424;border:1px solid #1c2b45;border-radius:14px;padding:20px 26px;min-width:360px;max-width:460px;font-family:'JetBrains Mono',monospace;color:#dbe6f5;box-shadow:0 20px 60px rgba(0,0,0,0.7);">
+  <div style="font-size:14px;font-weight:700;letter-spacing:1px;color:#35d6ff;text-transform:uppercase;margin-bottom:14px;">🛳 Deploy ASDS</div>
+
+  <div style="margin-bottom:14px;">
+    <label for="asdsOffsetInput" style="font-size:11.5px;color:#8b9ab6;display:block;margin-bottom:6px;">Format: <b style="color:#35d6ff;">NAME, KM, HEIGHT_M</b> (all optional)</label>
+    <input type="text" id="asdsOffsetInput" placeholder="e.g. HOPE, 140, 2  ·  empty = defaults"
+      style="width:100%;background:#101a30;border:1px solid #1c2b45;color:#dbe6f5;padding:8px 10px;border-radius:6px;font-family:inherit;font-size:13px;box-sizing:border-box;">
+    <div id="asdsZoneInfo" style="font-size:10.5px;color:#6b7d9c;margin-top:6px;line-height:1.5;">Deployment zone: — </div>
+  </div>
+
+  <div id="asdsError" style="display:none;padding:8px 10px;border-radius:6px;background:rgba(255,95,126,0.1);border:1px solid #ff5f7e;color:#ff5f7e;font-size:11.5px;margin-bottom:12px;line-height:1.5;"></div>
+
+  <div style="display:flex;gap:10px;justify-content:flex-end;">
+    <button id="asdsCancelBtn" style="background:#101a30;border:1px solid #1c2b45;color:#dbe6f5;padding:8px 18px;border-radius:7px;cursor:pointer;font-family:inherit;font-size:12.5px;">Cancel</button>
+    <button id="asdsDeployBtn" style="background:#101a30;border:1px solid #4ade80;color:#4ade80;padding:8px 18px;border-radius:7px;cursor:pointer;font-family:inherit;font-size:12.5px;font-weight:500;">Deploy</button>
+  </div>
+</div>
+
+<script src="js/componentLibrary.js"></script>
+  <script>
+    // Cache the component library on the main thread — the physics worker
+    // and FF worker each have their own copy; this one serves the panels
+    // and telemetry. Same rationale as the tester page's cache patch.
+    (function() {
+      var _cache = null;
+      var _orig = loadComponentLibrary;
+      loadComponentLibrary = function() {
+        if (_cache) return _cache;
+        _cache = _orig();
+        return _cache;
+      };
+      if (typeof saveCustomComponentTypes === 'function') {
+        var _origSave = saveCustomComponentTypes;
+        saveCustomComponentTypes = function(types) {
+          _origSave(types);
+          _cache = null;
+        };
+      }
+    })();
+  </script>
+  <script src="js/customDesign.js"></script>
+  <script src="js/fleet.js"></script>
+  <script src="js/missionRecords.js"></script>
+  <script src="js/config.js"></script>
+  
+  <!-- Guidance presets & defaults — MUST load before guidance.js, because
+       guidancePresets.js's lenient/strict validators reference the default
+       presets by guide name. They're plain data/logic files, no worker
+       coupling, so they live on the main thread only. -->
+  <script src="js/guideConfigDefaults.js"></script>
+  <script src="js/guidancePresets.js"></script>
+  <script src="js/boot-checks.js"></script>
+  <!-- 2. Core (physics / math / environment) — defines state + proxies -->
+  <script src="js/simJs/core/massProps.js"></script>
+  <script src="js/simJs/core/environment.js"></script>
+  <script src="js/simJs/core/vehicle.js"></script>
+  <script src="js/simJs/core/rcs.js"></script>
+  <script src="js/simJs/core/physics.js"></script>
+  <script src="js/simJs/core/collision.js"></script>
+  <script src="js/simJs/core/trajectoryMath.js"></script>
+  <script src="js/simJs/core/stateBuffer.js"></script>
+  
+  <!-- 3. Worker bridge — after physics.js so `state` exists -->
+  <script src="js/simJs/threads/workerBridge.js"></script>
+  
+<!-- Fast Forward — backdrop dims+blurs the canvas but sits BELOW the
+     panels. During FF, body.ff-active raises #app's z-index above this
+     backdrop, so telemetry / figure / basal / graphs / toolbars stay
+     crisp and live-updating over the dim. -->
+
+<style>
+  /* Fast-forward visual: blur the canvas + top/bottom chrome via CSS
+     filter. No backdrop element, no stacking-context fights. The
+     panel dock (telemetry, figure, basal, graphs) and the FF dialog
+     stay crisp because they're not in the blur list.
+
+     Left/right toolbars are HIDDEN (not just blurred) during FF —
+     both because their buttons can't fire anything anyway while
+     holdingState blocks commands, and because the right toolbar
+     visually overlaps the graph panel's right edge. Hiding avoids
+     the overlap entirely. */
+  body.ff-active #simCanvas,
+  body.ff-active #bottomControls,
+  body.ff-active #directionHUD,
+  body.ff-active #statusBar {
+    filter: blur(5px) brightness(0.72);
+    transition: filter 0.35s ease;
+  }
+  body.ff-active #leftToolbar,
+  body.ff-active #rightToolbar {
+    display: none !important;
+  }
+  body.ff-active #ffModal {
+    z-index: 9999;
+  }
+</style>
+
+<style>
+  /* Fast-forward visual: blur the canvas + top/bottom chrome via CSS
+     filter. ... */
+  body.ff-active #simCanvas,
+  body.ff-active #bottomControls,
+  body.ff-active #directionHUD,
+  body.ff-active #statusBar {
+    filter: blur(5px) brightness(0.72);
+    transition: filter 0.35s ease;
+  }
+  body.ff-active #leftToolbar,
+  body.ff-active #rightToolbar {
+    display: none !important;
+  }
+  body.ff-active #ffModal {
+    z-index: 9999;
+  }
+  
+  /* Guidance active: hide the pilot cluster entirely (guidance owns
+     every actuator it uses; a human thumb on the sliders would just
+     fight it), and visually dim the sim-affecting buttons that JS
+     disables. View-only controls (Grid, Vectors, Trajectory,
+     Earth-fixed, follow, zoom, take-control, Start/Stop/Reset,
+     Fast Forward) stay fully interactive. */
+  body.guide-active #bottomControls {
+    display: none !important;
+  }
+  body.guide-active #btnLegs[disabled],
+  body.guide-active #btnSeparate[disabled],
+  body.guide-active #btnSplitFairing[disabled],
+  body.guide-active #btnReleasePayload[disabled],
+  body.guide-active #btnEjectPayload[disabled],
+  body.guide-active #btnWindPanel[disabled],
+  body.guide-active #btnFuelPanel[disabled],
+  body.guide-active #btnMergePanel[disabled] {
+    opacity: 0.35;
+    cursor: not-allowed;
+  }
+  body.guide-active label.chip-toggle:has(#toggleAtmosphere[disabled]),
+  body.guide-active label.chip-toggle:has(#toggleSlosh[disabled]),
+  body.guide-active label.chip-toggle:has(#toggleImu[disabled]) {
+    opacity: 0.35;
+    cursor: not-allowed;
+  }
+</style>
+
+<!-- Fast Forward dialog — compact floating card, bottom-center, above
+     the panels so it never hides them. -->
+<div id="ffModal" style="display:none;position:fixed;left:50%;top:110px;transform:translateX(-50%);z-index:9999;background:#0d1424;border:1px solid #1c2b45;border-radius:14px;padding:20px 26px;min-width:340px;max-width:460px;font-family:'JetBrains Mono',monospace;color:#dbe6f5;box-shadow:0 20px 60px rgba(0,0,0,0.7);">
+  <div style="font-size:14px;font-weight:700;letter-spacing:1px;color:#35d6ff;text-transform:uppercase;margin-bottom:14px;">⏩ Fast Forward</div>
+
+  <div id="ffInputSection">
+    <div style="display:flex;align-items:center;gap:10px;margin-bottom:20px;">
+      <label for="ffDurationInput" style="font-size:12.5px;color:#8b9ab6;">Forward by</label>
+      <input type="number" id="ffDurationInput" min="1" max="3600" step="1" value="60"
+        style="flex:1;background:#101a30;border:1px solid #1c2b45;color:#dbe6f5;padding:7px 10px;border-radius:6px;font-family:inherit;font-size:13px;">
+      <span style="font-size:12.5px;color:#8b9ab6;">seconds</span>
+    </div>
+    <div style="display:flex;gap:10px;justify-content:flex-end;">
+      <button id="ffCancelBtn" style="background:#101a30;border:1px solid #1c2b45;color:#dbe6f5;padding:8px 18px;border-radius:7px;cursor:pointer;font-family:inherit;font-size:12.5px;">Cancel</button>
+      <button id="ffForwardBtn" style="background:#101a30;border:1px solid #4ade80;color:#4ade80;padding:8px 18px;border-radius:7px;cursor:pointer;font-family:inherit;font-size:12.5px;font-weight:500;">Forward</button>
+    </div>
+  </div>
+
+  <div id="ffProgressSection" style="display:none;">
+    <div id="ffSimTime" style="font-size:22px;font-weight:700;color:#35d6ff;text-align:center;margin-bottom:6px;letter-spacing:1px;">T+00:00.0</div>
+    <div id="ffProgressText" style="font-size:12px;color:#8b9ab6;margin-bottom:12px;text-align:center;">Forwarding… 0.0 / 60.0s</div>
+    <div style="width:100%;height:8px;background:#060912;border-radius:4px;overflow:hidden;border:1px solid #1c2b45;">
+      <div id="ffProgressFill" style="height:100%;width:0%;background:linear-gradient(90deg,#35d6ff,#a78bfa);transition:width 0.1s linear;"></div>
+    </div>
+    <div style="display:flex;justify-content:center;margin-top:18px;">
+      <button id="ffContinueBtn" style="background:#101a30;border:1px solid #ffd23f;color:#ffd23f;padding:7px 18px;border-radius:7px;cursor:pointer;font-family:inherit;font-size:12px;">⏸ Continue from here</button>
+    </div>
+  </div>
+
+  <div id="ffCompleteSection" style="display:none;">
+    <div style="font-size:13px;color:#4ade80;text-align:center;margin-bottom:18px;">✓ Forwarding complete</div>
+    <div style="display:flex;gap:10px;justify-content:center;">
+      <button id="ffRevertBtn" style="background:#101a30;border:1px solid #1c2b45;color:#dbe6f5;padding:8px 18px;border-radius:7px;cursor:pointer;font-family:inherit;font-size:12.5px;">Revert</button>
+      <button id="ffApplyBtn" style="background:#101a30;border:1px solid #4ade80;color:#4ade80;padding:8px 18px;border-radius:7px;cursor:pointer;font-family:inherit;font-size:12.5px;font-weight:500;">Forward →</button>
+    </div>
+  </div>
+
+  <div id="ffLoadingSection" style="display:none;">
+    <div style="font-size:13px;color:#ffd23f;text-align:center;">Simulation loading…</div>
+  </div>
+</div>
+
+<style>
+  /* During FF, raise #app above the backdrop so all panels (telemetry,
+     figure, basal, graphs, toolbars) sit crisply on top of the dimmed
+     canvas. The backdrop blurs the canvas underneath without touching
+     any of the frosted panel content. */
+  body.ff-active #app {
+    z-index: 9995;
+    position: relative;
+  }
+</style>
+
+<!-- Guidance modules (main-thread copy, used only by fast-forward) -->
+<script src="js/simJs/guidance/imu.js"></script>
+<script src="js/simJs/guidance/derivation.js"></script>
+<script src="js/simJs/guidance/guidercs.js"></script>
+<script src="js/simJs/guidance/guidance-blocks.js"></script>
+<script src="js/simJs/guidance/guidance.js"></script>
+
+<!-- 4. View / UI -->
+<script src="js/szadFont.js"></script>
+<script src="js/simJs/view/controls.js"></script>
+<script src="js/simJs/view/rocketArt.js"></script>
+  <script src="js/simJs/view/predictedTrajectory.js"></script>
+  <script src="js/simJs/view/render.js"></script>
+<script src="js/simJs/view/asds.js"></script>
+ <script src="js/simJs/view/telemetry.js"></script>
+<script src="js/simJs/view/lighting.js"></script>
+<script src="js/simJs/view/fastForward.js"></script>
+<script src="js/simJs/main.js"></script>
+  
+<script>
+// ============================================================================
+// Telemetry recorder — reads guide status from the ACTUAL source.
+//
+// The guide runs in guidance.worker.js, NOT on the main thread. Main-thread
+// `Guidance.getGuideStatus()` always returns {active: null}, which is why
+// earlier recordings showed ph: "?" and guide: null.
+//
+// The right toolbar already displays the real status (RUNNING etc.), which
+// means the callback `onGuidanceStatus` fires on every worker push. We wrap
+// it here so the recorder sees the same status object.
+// ============================================================================
+(function () {
+  'use strict';
+
+  // ---- Wrap onGuidanceStatus (must be FIRST, before any guide runs) ----
+  if (typeof window.onGuidanceStatus === 'function' && !window.__onGuidanceStatusWrapped) {
+    const _orig = window.onGuidanceStatus;
+    window.onGuidanceStatus = function (status) {
+      window.__lastGuideStatus = status;
+      return _orig.apply(this, arguments);
+    };
+    window.__onGuidanceStatusWrapped = true;
+  }
+
+  const PHASE_CODES = {
+    'ASCENT': 'AS', 'MECO_SPOOL': 'MC', 'SEPARATED_AXIAL': 'SP',
+    'STAGE_BURN': 'SB', 'RCS_BOOST': 'RB', 'COAST_ROTATE': 'CR',
+    'COAST_WAIT': 'CW', 'COAST_HOLD': 'CH', 'CIRCULARIZE': 'CI',
+    'COAST_ROTATE_2': 'C2', 'COAST_HOLD_2': 'H2', 'DONE': 'DN',
+    'SUICIDE_ROTATE': 'SR', 'SUICIDE_BURN': 'SU', 'SUICIDE_COAST': 'SC',
+  };
+  const ASC_CODES = {
+    'PRE_COAST': 'pc', 'PUSH': 'pu', 'COAST': 'co',
+    'HOLD': 'ho', 'COASTnAoADAMP': 'cd',
+  };
+    const COLUMNS = [
+    't', 'tE', 'ph', 'ap', 'n', 'ai',
+    'a', 'vr', 'vt', 'ha', 'hp',
+    'dv', 'tr', 'cv', 'tv', 'fl', 'bk',
+    'gap', 'gds', 'gmm', 'gth', 'ggb',
+    'mdt', 'mxF', 'hAp', 'hPe', 'im0', 'if0',
+  ];
+
+  let _recording = false;
+  let _rows = [COLUMNS.slice()];
+  let _events = [];
+  let _lastSec = -1;
+  let _startSimTime = 0;
+  let _startWallMs = 0;
+  let _prevPhase = null;
+  let _prevAscent = null;
+  let _prevBodyCount = -1;
+  let _guideWasActive = null;
+
+  const $ = (id) => document.getElementById(id);
+  const btnRec = $('btnRecordData');
+  const btnDl = $('btnDownloadData');
+
+  const r2 = (v) => Number.isFinite(v) ? Math.round(v * 100) / 100 : null;
+  const r1 = (v) => Number.isFinite(v) ? Math.round(v * 10) / 10 : null;
+
+  function _elems(b) {
+    const r = Math.hypot(b.rx, b.ry);
+    if (!(r > 0)) return { vr: null, vt: null, ha: null, hp: null };
+    const ux = b.rx / r, uy = b.ry / r;
+    const ex = uy, ey = -ux;
+    const vr = b.vx * ux + b.vy * uy;
+    const vt = b.vx * ex + b.vy * ey;
+    const GM = CONFIG.GM_EARTH;
+    const E = 0.5 * (vr * vr + vt * vt) - GM / r;
+    const h = r * vt;
+    let ha = null, hp = null;
+    if (E < 0) {
+      const a = -GM / (2 * E);
+      const e = Math.sqrt(Math.max(0, 1 + 2 * E * h * h / (GM * GM)));
+      ha = (a * (1 + e) - CONFIG.EARTH_RADIUS) / 1000;
+      hp = (a * (1 - e) - CONFIG.EARTH_RADIUS) / 1000;
+    } else if (E > 0) {
+      const p = h * h / GM;
+      const e = Math.sqrt(Math.max(0, 1 + 2 * E * h * h / (GM * GM)));
+      hp = (p / (1 + e) - CONFIG.EARTH_RADIUS) / 1000;
+    }
+    return { vr, vt, ha, hp };
+  }
+
+  function _row() {
+    const b = state.bodies[state.activeBodyIndex];
+    if (!b) return null;
+    const gs = window.__lastGuideStatus || {};
+    const o = _elems(b);
+    const alt_km = (Math.hypot(b.rx, b.ry) - CONFIG.EARTH_RADIUS) / 1000;
+    const phCode = gs.phase
+      ? (PHASE_CODES[gs.phase] || gs.phase.slice(0, 3))
+      : '?';
+        return [
+      Math.floor(state.simTime),
+      // Exact (sub-tick) simTime. Rounding to whole seconds in the old 't'
+      // column made two runs separated by a fraction of a tick look
+      // bit-identical in the recording, and made bit-identical runs look
+      // different when frame-boundary sampling landed on opposite sides of
+      // an integer boundary. With 'tE' present, a comparison tool can align
+      // rows by nearest exact simTime and interpolate.
+      Number(state.simTime.toFixed(6)),
+      phCode,
+      gs.ascentPhase ? (ASC_CODES[gs.ascentPhase] || gs.ascentPhase.slice(0, 2)) : '',
+      state.bodies.length,
+      state.activeBodyIndex,
+      r2(alt_km),
+      r1(o.vr),
+      r1(o.vt),
+      r2(o.ha),
+      r2(o.hp),
+      Number.isFinite(gs.coastDeltaV) ? r2(gs.coastDeltaV) : null,
+      Number.isFinite(gs.coastTRem) ? r1(gs.coastTRem) : null,
+      Number.isFinite(gs.circCurrentV) ? r1(gs.circCurrentV) : null,
+      Number.isFinite(gs.circTargetV) ? r1(gs.circTargetV) : null,
+      r2((b.fuelMass || 0) / 1000),
+      gs.stageBurnLocked ? r1(gs.stageBurnTargetTiltDeg) : null,
+      Number.isFinite(gs.apogeePredicted) ? r2(gs.apogeePredicted) : null,
+      Number.isFinite(gs.dvSpool) ? r2(gs.dvSpool) : null,
+      Number.isFinite(gs.massM) ? r2(gs.massM / 1000) : null,
+      Number.isFinite(gs.theta) ? r1(gs.theta * 180 / Math.PI) : null,
+      Number.isFinite(gs.gimbalDeg) ? r2(gs.gimbalDeg) : null,
+      Number.isFinite(gs.mdotNow) ? r2(gs.mdotNow) : null,
+      Number.isFinite(gs.maxMFR) ? r2(gs.maxMFR) : null,
+      Number.isFinite(gs.apogeeState) ? r2(gs.apogeeState) : null,
+      Number.isFinite(gs.perigeeState) ? r2(gs.perigeeState) : null,
+      Number.isFinite(gs.initStackMass) ? r2(gs.initStackMass / 1000) : null,
+      Number.isFinite(gs.initFuelMass) ? r2(gs.initFuelMass / 1000) : null,
+    ];
+  }
+
+  function _tick() {
+    if (!_recording) return;
+    const sec = Math.floor(state.simTime);
+    if (sec !== _lastSec) {
+      _lastSec = sec;
+      try {
+        const gs = window.__lastGuideStatus || {};
+        const guideActiveNow = !!gs.active;
+        if (guideActiveNow !== _guideWasActive) {
+          _events.push({ t: state.simTime, e: 'guide', v: guideActiveNow ? 'start' : 'stop' });
+          _guideWasActive = guideActiveNow;
+        }
+        if (gs.phase && gs.phase !== _prevPhase) {
+          _events.push({ t: state.simTime, e: 'phase', v: gs.phase });
+          _prevPhase = gs.phase;
+        }
+        if (gs.ascentPhase && gs.ascentPhase !== _prevAscent) {
+          _events.push({ t: state.simTime, e: 'ascent', v: gs.ascentPhase });
+          _prevAscent = gs.ascentPhase;
+        }
+        if (state.bodies.length !== _prevBodyCount) {
+          _events.push({ t: state.simTime, e: 'bodies', v: state.bodies.length });
+          _prevBodyCount = state.bodies.length;
+        }
+        const row = _row();
+        if (row) _rows.push(row);
+        if (btnRec) btnRec.innerHTML = '<span class="btn-ic">⏺</span>' + _rows.length + 's';
+      } catch (err) {
+        console.error('[record] failed at t=' + state.simTime.toFixed(2), err);
+      }
+    }
+    requestAnimationFrame(_tick);
+  }
+
+  function _startRecording() {
+    _rows = [COLUMNS.slice()];
+    _events = [];
+    _lastSec = -1;
+    _prevPhase = null;
+    _prevAscent = null;
+    _prevBodyCount = -1;
+    _guideWasActive = null;
+    _startSimTime = state.simTime;
+    _startWallMs = performance.now();
+    _recording = true;
+    if (btnRec) {
+      btnRec.innerHTML = '<span class="btn-ic">⏺</span>0s';
+      btnRec.style.borderColor = 'var(--danger)';
+      btnRec.style.color = 'var(--danger)';
+    }
+    if (btnDl) btnDl.disabled = true;
+    // Don't capture an immediate t=0 row — window.__lastGuideStatus may
+// be stale from a previous run. Let the natural tick loop capture
+// row 0 on the first real snapshot.
+_lastSec = -1;
+requestAnimationFrame(_tick);
+  }
+
+  function _stopRecording() {
+    _recording = false;
+    if (btnRec) {
+      btnRec.innerHTML = '<span class="btn-ic">⏺</span>Record';
+      btnRec.style.borderColor = '';
+      btnRec.style.color = '';
+    }
+    if (btnDl) btnDl.disabled = _rows.length <= 1;
+  }
+
+  function _download() {
+    if (_rows.length <= 1) return;
+    const stack = (typeof getActiveStack === 'function') ? getActiveStack() : null;
+    const payload = {
+      meta: {
+        exportedAt: new Date().toISOString(),
+        stack: stack ? stack.name : null,
+        guide: window.__lastGuideStatus ? window.__lastGuideStatus.active : null,
+        startSimTime: _startSimTime,
+        endSimTime: state.simTime,
+        wallMs: performance.now() - _startWallMs,
+        samples: _rows.length - 1,
+        guideDebug: {
+          wrapped: !!window.__onGuidanceStatusWrapped,
+          cacheType: typeof window.__lastGuideStatus,
+          cacheActive: window.__lastGuideStatus ? window.__lastGuideStatus.active : undefined,
+          cachePhase: window.__lastGuideStatus ? window.__lastGuideStatus.phase : undefined,
+        },
+        env: {
+          w: (typeof wind !== 'undefined' && wind.enabled)
+            ? (wind.speed + 'm/s@' + wind.directionDeg + 'deg') : 'off',
+          atm: (typeof atmosphereEnabled !== 'undefined') ? atmosphereEnabled : null,
+          slosh: (typeof CONFIG !== 'undefined') ? CONFIG.SLOSH_ENABLED : null,
+          imu: (typeof imuEnabled !== 'undefined') ? imuEnabled : null,
+        },
+      },
+      columns: _rows[0],
+      events: _events,
+      data: _rows.slice(1),
+    };
+    const json = JSON.stringify(payload);
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const ts = new Date().toISOString().replace(/[:.]/g, '-');
+    a.href = url;
+    a.download = 'rocket-telemetry-' + ts + '.json';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }
+
+  if (btnRec) btnRec.addEventListener('click', () => {
+    if (_recording) _stopRecording();
+    else _startRecording();
+  });
+  if (btnDl) btnDl.addEventListener('click', _download);
+})();
+</script>
+<script src="js/gmp/gmp.js"></script>
+</body>
+
+</html>

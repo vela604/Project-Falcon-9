@@ -566,6 +566,10 @@ function maybeForwardGuidanceSnapshot() {
   // Discrete status flags (set by physics on events)
   crashed: !!b.crashed,
   landed: !!b.landed,
+  // Fairing recovery: without these two, guidance never sees the chute or
+  // the splashdown, so CHUTE_DEPLOY / FAIRING_SPLASHDOWN are never logged.
+  chute: b.chute ? { deployed: !!b.chute.deployed, progress: b.chute.progress || 0 } : null,
+  fairingHalf: b.fairingHalf || null,
   isActive: i === state.activeBodyIndex,
   isDiscarded: !!b.isDiscarded,
   settled: !!b.settled,

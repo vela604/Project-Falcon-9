@@ -1405,13 +1405,22 @@ function _renderPhaseTrack(status) {
   
   // Clone phaseLog to avoid mutating snapshot; inject synthetic entries
   const _logPre = Object.assign({}, status.phaseLog || {});
-  const _events = status.events || [];
+  // Each fairing half has its own chute and splashdown times.
+  const _half = state.bodies[state.activeBodyIndex];
+  const _ofHalf = (list, live, b, idx) => list.filter(e => {
+    if (!e || !['CHUTE_DEPLOY', 'FAIRING_SPLASHDOWN', 'SPLASHDOWN'].includes(e.name)) return true;
+    const side = b && b.fairingHalf && b.fairingHalf.side;
+    if (e.side != null && side != null) return e.side === side; // left/right half
+    return live && e.bodyId ? !!b && e.bodyId === b.id : e.bodyIdx === idx; // older records
+  });
+  const _mine = (l, live) => _activeRole === 'fairing' ? _ofHalf(l, live, _half, state.activeBodyIndex) : l;
+  const _events = _mine(status.events || [], true);
   // Mission record carries fairing/payload times in EVENTS, not phases
   // (the record has zero bodyTag:"fairing" phase entries), so the phase
   // lookup below can never supply them. This is the fallback source.
-  const _recEvents = (window.__currentMissionRecord &&
+  const _recEvents = _mine((window.__currentMissionRecord &&
     Array.isArray(window.__currentMissionRecord.events))
-    ? window.__currentMissionRecord.events : [];
+    ? window.__currentMissionRecord.events : [], false);
   // Returns { t, predicted } or null. Live status wins; record = predicted.
   // Multiple events can share a name (two fairing halves each deploy a
   // chute + splash down). Prefer the one tagged with this body index;
@@ -1537,7 +1546,7 @@ function _renderPhaseTrack(status) {
     const knownRole = _PHASE_KNOWN_ROLE[ph];
     return knownRole === _activeRole;
   });
-  const seqKey = _activeRole + '|' + seq.join('|');
+  const seqKey = _activeRole + '|' + seq.join('|') + '|' + (_activeRole === 'fairing' && _half && _half.fairingHalf ? _half.fairingHalf.side : '');
   
   // Header reflects active role
   try {
@@ -1802,6 +1811,8 @@ function _syncMissionRecordSession(status) {
         _pname = _def ? _def.name : '';
       }
       startGuideSession(stk.id, _guideName, _pid, _pname);
+      // Seconds the sim ran before guidance was engaged (0 for a clean start).
+      window.__guideSession.lateBy = state.simTime >= 2 ? state.simTime : 0;
     }
     // Round 3 — fetch mission record for prediction overlay. Reset drift
     // flag so this guide sequence starts fresh. comboKey promise resolves
@@ -1813,7 +1824,14 @@ function _syncMissionRecordSession(status) {
       window.__guideSession.comboKeyPromise.then(function (key) {
         const rec = (typeof window.getMissionRecord === 'function')
           ? window.getMissionRecord(key) : null;
-        window.__currentMissionRecord = rec;
+        const _d = (window.__guideSession && window.__guideSession.lateBy) || 0;
+        if (rec && _d) {
+          // Shift a COPY of the predictions; the stored record stays as is.
+          const c = JSON.parse(JSON.stringify(rec));
+          (c.phases || []).forEach(p => { if (Number.isFinite(p.startT)) p.startT += _d; if (Number.isFinite(p.endT)) p.endT += _d; });
+          (c.events || []).forEach(e => { if (Number.isFinite(e.t)) e.t += _d; });
+          window.__currentMissionRecord = c;
+        } else window.__currentMissionRecord = rec;
         if (rec) {
           console.log('[missionRecords] prediction loaded:', rec.comboKey,
             '(' + rec.phases.length + ' phases, ' +

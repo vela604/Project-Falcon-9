@@ -503,7 +503,7 @@ function _trackBodyTelemetry(snap) {
             _ts_ev.chuteWasDeployed = !!b.chute.deployed;
         } else if (b.chute.deployed && !_ts_ev.chuteWasDeployed) {
             _ts_ev.chuteWasDeployed = true;
-            logEvent('CHUTE_DEPLOY', T, { bodyTag: _computeBodyTag(b), bodyIdx: i, bodyId: b.id });
+            logEvent('CHUTE_DEPLOY', T, { bodyTag: _computeBodyTag(b), bodyIdx: i, bodyId: b.id, side: b.fairingHalf ? b.fairingHalf.side : null });
         }
     }
 
@@ -513,7 +513,7 @@ function _trackBodyTelemetry(snap) {
             _ts_ev.fairingWasDown = !!(b.landed || b.crashed);
         } else if ((b.landed || b.crashed) && !_ts_ev.fairingWasDown) {
             _ts_ev.fairingWasDown = true;
-            logEvent('FAIRING_SPLASHDOWN', T, { bodyTag: 'fairing', bodyIdx: i, bodyId: b.id });
+            logEvent('FAIRING_SPLASHDOWN', T, { bodyTag: 'fairing', bodyIdx: i, bodyId: b.id, side: b.fairingHalf.side });
         }
     }
 

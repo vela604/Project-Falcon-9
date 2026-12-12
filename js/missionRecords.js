@@ -514,6 +514,10 @@ function endGuideSession() {
 // ---------------------------------------------------------------------------
 function saveMissionRecordWithPolicy(record) {
   if (!record || !record.comboKey) return { action: 'skipped', reason: 'no comboKey' };
+  // Guidance engaged after the sim had already been running: every T+ is
+  // offset, so this run must not touch stored data.
+  const _s = window.__guideSession;
+  if (_s && _s.startT === null) return { action: 'skipped', reason: 'late start \u2014 record not saved' };
   const records = loadMissionRecords();
   const existing = records.find(function (r) { return r.comboKey === record.comboKey; });
   
