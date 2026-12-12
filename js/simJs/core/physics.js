@@ -402,6 +402,13 @@ function _bodyPayloadMass(body) {
   return (pl && Number.isFinite(pl.mass)) ? pl.mass : 0;
 }
 
+// Engines/RCS draw only from memberFuel[0] (bottom tank); body.fuelMass is the sum of ALL tanks.
+function bottomTankFuel(body) {
+  if (!body) return 0;
+  if (Array.isArray(body.memberFuel) && body.memberFuel.length && Number.isFinite(body.memberFuel[0])) return body.memberFuel[0];
+  return Number.isFinite(body.fuelMass) ? body.fuelMass : 0;
+}
+
 function totalMass() { return state.dryMass + state.fuelMass; }
 
 function currentGeometry(body) {
@@ -464,7 +471,7 @@ function geometryOf(body) {
 // fight the gimbal via computeMainThrustForBody's torque pivot.
 // ---------------------------------------------------------------------------
 function bodyHasBottomFuelTank(body) {
-  if (!body || !body.members || !body.members.length || !(body.fuelMass > 0)) return false;
+  if (!body || !body.members || !body.members.length || !(bottomTankFuel(body) > 0)) return false;
   const role = body.members[0].stageRole || 'rocket';
   return role !== 'nose' && role !== 'payloadSpace';
 }
@@ -2201,11 +2208,11 @@ updateGridFins(body, dt);
     // shifts a stored offset/velocity; never adds a force.
     applySloshStep(body, dt);
     
-    const hasFuel = body.fuelMass > 0 && !body.crashed;
+    const hasFuel = bottomTankFuel(body) > 0 && !body.crashed;
     const main = hasFuel ? computeMainThrustForBody(body, geom.comH, geom.comW) : zeroThrust();
     const rcs = hasFuel ? computeRCSForBody(body, geom.comH, geom.comW, dt) : zeroRCS();
     body.lastRcs = { firing: rcs.firing || {}, pod: rcs.pod || {}, mode: rcs.mode || {}, rising: rcs.rising || {} };
-    if (!hasFuel) body.engines.forEach(e => { e.currentF = 0; });
+    if (!hasFuel) body.engines.forEach(e => { e.currentF = 0; e.massFlowRate = 0; e.targetMassFlowRate = 0; });
     
         const extra = {
   Fx: 0,
