@@ -59,8 +59,10 @@ Every candidate must pass strict physical safety limits before it can be scored;
 * **Upper-Stage Fuel Margin:** Residual propellant must land inside `[100, 200] kg` (or `[500, 600] kg` when controlled suicide-burn deorbit is enabled).
 
 Valid runs are ranked (lower = better) using a **pseudo-Huber orbital penalty** plus time and fuel weights:
+
 $$J(\epsilon) = 250 \cdot k \cdot \left(\sqrt{1 + \left(\frac{\epsilon}{k}\right)^2} - 1\right), \qquad k = 1, \quad \epsilon = \frac{|\text{err}|}{0.3\text{ km}}$$
-$$\text{Score} = J(\epsilon_{\text{apo}}) + J(\epsilon_{\text{peri}}) + W_{\text{ecc}} + 0.1 \cdot t_{\text{deploy}} - 0.01 \cdot m_{\text{booster\_fuel}}$$
+
+`Score = J(eps_apo) + J(eps_peri) + W_ecc + 0.1 * t_deploy - 0.01 * m_booster_fuel`
 
 > **Plain-English intuition:** Why use a **pseudo-Huber** curve instead of a plain squared error? Near the bullseye (small errors), it behaves like a smooth bowl ($x^2$), giving the optimizer a gentle, precise slope to lock onto sub-metre accuracy. Far from the bullseye (large errors), it flattens into a straight line ($|x|$) so one bad orbit doesn't explode the numbers and distort the search.
 
@@ -85,7 +87,9 @@ Before optimizing downrange accuracy, LB NOVA-6 sweeps `LANDING_BURN_ALT_KM` fro
 
 ### 3.3 Landing Score & Hard Safety Limits
 Any breach of the touchdown envelope (`|x| > 42.5 m`, `|vx| > 2.5 m/s`, `|vy| > 5 m/s`, `|theta| > 12 deg`, `|omega| > 8.6 deg/s`, `hop > 100 mm`) is a `1e6` hard fail. Valid landings minimize:
-$$S = \frac{|x|}{1.0} + \frac{v_x^2}{0.5} + \frac{\omega^2}{4.0} + \text{deadbands}(\theta,\; v_y,\; \text{hop},\; \text{mean tilt},\; \text{final approach})$$
+
+`Score_land = |x|/1.0 + (vx^2)/0.5 + (omega^2)/4.0 + deadbands(theta, vy, hop, mean_tilt, final_approach)`
+
 Fuel and mission time are deliberately omitted so tiny run-to-run noise never outranks centimetre-level pad accuracy.
 
 ### 3.4 Why ASDS Converges Faster (and With Guarantee) Than RTLS
