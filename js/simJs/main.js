@@ -257,6 +257,7 @@ function bindMiscToggles() {
   });
   bind('toggleAtmosphere', 'change', (e) => {
     atmosphereEnabled = e.target.checked;
+    camera.atmo = e.target.checked; // visual atmosphere (clouds / glow) follows the toggle
     WorkerBridge.send({ type: 'setAtmosphere', enabled: e.target.checked });
   });
   
@@ -601,6 +602,7 @@ window.addEventListener('resize', () => {
         camera.followBodyIndex !== _lastSentCamera.followBodyIndex ||
         camera.mode !== _lastSentCamera.mode ||
         camera.followPadId !== _lastSentCamera.followPadId ||
+        camera.atmo !== _lastSentCamera.atmo ||
         renderScale !== _lastSentRenderScale) {
         // Multiply zoom by renderScale so local view preserves exact visual size
         renderWorker.postMessage({ type: 'camera', camera: { ...camera, zoom: camera.zoom * renderScale, planetZoom: camera.planetZoom } });
@@ -610,6 +612,7 @@ window.addEventListener('resize', () => {
         _lastSentCamera.followBodyIndex = camera.followBodyIndex;
         _lastSentCamera.mode = camera.mode;
         _lastSentCamera.followPadId = camera.followPadId;
+        _lastSentCamera.atmo = camera.atmo;
         _lastSentRenderScale = renderScale;
       }
 

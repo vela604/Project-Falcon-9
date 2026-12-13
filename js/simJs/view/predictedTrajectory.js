@@ -75,9 +75,11 @@ function drawPredictedTrajectory() {
     rightY = -upX;
   }
   
+  const pv = (typeof _planetView === 'function') ? _planetView() : null;
   const project = (wx, wy) => {
-    const dx = wx - cam.x,
+    let dx = wx - cam.x,
       dy = wy - cam.y;
+    if (pv && pv.a) { const ox = dx; dx = ox * pv.c - dy * pv.s; dy = ox * pv.s + dy * pv.c; }   // Earth-fixed planet view
     const localR = dx * rightX + dy * rightY;
     const localU = dx * upX + dy * upY;
     return [halfW + localR / mpp, halfH - localU / mpp];
@@ -98,16 +100,24 @@ function drawPredictedTrajectory() {
   // trajectory was computed) aligns with where the rocket IS right now.
   // Hides the up-to-16 ms staleness of the prediction, so the curve always
   // starts at the rocket even at high speeds.
+  // Earth-fixed copy is expressed in the Earth orientation of the moment it was computed;
+  // turn it forward by omega*(now - computed) so it stays glued to the ground between
+  // recomputes (viewer panes recompute every 500 ms - that was a visible step each time).
+  if (traj.__t0 === undefined) traj.__t0 = state.simTime || 0;
+  const _eA = earthFixed && Number.isFinite(CONFIG.EARTH_OMEGA) ? CONFIG.EARTH_OMEGA * ((state.simTime || 0) - traj.__t0) : 0;
+  const _eC = Math.cos(_eA), _eS = Math.sin(_eA);
+  const _rx = (x, y) => x * _eC + y * _eS, _ry = (x, y) => y * _eC - x * _eS;
   const _predBody = state.bodies[state.activeBodyIndex];
-  const dxShift = (_predBody ? _predBody.rx : traj.originX) - traj.originX;
-  const dyShift = (_predBody ? _predBody.ry : traj.originY) - traj.originY;
+  const dxShift = (_predBody ? _predBody.rx : traj.originX) - (_eA ? _rx(traj.originX, traj.originY) : traj.originX);
+  const dyShift = (_predBody ? _predBody.ry : traj.originY) - (_eA ? _ry(traj.originX, traj.originY) : traj.originY);
   
   
   
   ctx.beginPath();
   let penDown = false;
   for (let i = 0; i < count; i++) {
-    const [sx, sy] = project(ptsXy[i * 2] + dxShift, ptsXy[i * 2 + 1] + dyShift);
+    const _px = ptsXy[i * 2], _py = ptsXy[i * 2 + 1];
+    const [sx, sy] = project((_eA ? _rx(_px, _py) : _px) + dxShift, (_eA ? _ry(_px, _py) : _py) + dyShift);
     if (!penDown) { ctx.moveTo(sx, sy);
       penDown = true; }
     else ctx.lineTo(sx, sy);
@@ -122,6 +132,7 @@ function drawPredictedTrajectory() {
   if (hasImpact) {
     let ix = earthFixed ? traj.impactXEf : traj.impactX;
     let iy = earthFixed ? traj.impactYEf : traj.impactY;
+    if (_eA) { const _ox = ix; ix = _rx(_ox, iy); iy = _ry(_ox, iy); }
     // Same rigid translation as the curve.
     ix += dxShift;
     iy += dyShift;

@@ -144,7 +144,7 @@ function overlay(c,W,H,s,P,L){
 /* ---------- panes: a render worker per pane (the sim's own renderer), HUD canvas on top ---------- */
 /* ---------- trail history (seeds late panes), label collision, follow targets ---------- */
 const HIST=new Map(),bkey=b=>{const m=b.members&&b.members[0],p=b.payloadBody&&b.payloadBody.record,h=b.fairingHalf;return b.id?'id:'+b.id:m&&m.id?'stk:'+m.id:p?'pl:'+p.id:h&&h.record?'fh:'+h.record.id+':'+(h.side||0):null};
-function keep(k,q){if(!k)return;const a=HIST.get(k)||[];HIST.set(k,a);while(a.length&&a[a.length-1].t>q.t+.5)a.pop();if(!a.length||q.t-a[a.length-1].t>=.5){a.push({type:'trailSample',key:k,rx:q.rx,ry:q.ry,t:q.t,vx:q.vx,vy:q.vy});if(a.length>4000)a.shift()}}
+function keep(k,q){if(!k)return;const a=HIST.get(k)||[];HIST.set(k,a);while(a.length&&a[a.length-1].t>q.t+.5)a.pop();if(!a.length||q.t-a[a.length-1].t>=.5){a.push({type:'trailSample',key:k,rx:q.rx,ry:q.ry,t:q.t,vx:q.vx,vy:q.vy});if(a.length>4000){const n=a.length>>1,o=[];for(let i=0;i<n;i++)if(!(i&1))o.push(a[i]);a.splice(0,n,...o)}}}
 function rec(){if(typeof state==='undefined')return;(state.bodies||[]).forEach(b=>{if(b.rx||b.ry)keep(bkey(b),{rx:b.rx,ry:b.ry,vx:b.vx,vy:b.vy,t:state.simTime})})}
 let BOX=[];
 function put(c,t,x,y,fs){const w=c.measureText(t).width,l=x-(c.textAlign==='center'?w/2:c.textAlign==='right'?w:0),top=c.textBaseline==='middle'?-fs/2:-fs;
@@ -191,17 +191,20 @@ PS.forEach(P=>{const el=document.createElement('section');el.className='pane';P.
   if(P.worker)P.worker.postMessage({type:'resize',width:Math.max(1,Math.round(r.width*RS)),height:Math.max(1,Math.round(r.height*RS))});else spawn(P)}).observe(el)});
 function mode(P){if(P.cam.mode!==P.lm){P.lm=P.cam.mode;P.traj=P.cam.mode==='planet';if(!P.traj){P.smart=false;P.cam.fit=null}syncChips();smartBtn(P)}}
 function smartBtn(P){const b=P.el.querySelector('[data-s]');if(b)b.classList.toggle('on',!!P.smart)}
-function smartFit(P,s){const now=performance.now(),c=P.cam;
- if(!ffOn()&&(!P.goal||now-P.goalAt>1000)){P.goalAt=now;const g=fitTarget(P,s);
+function smartFit(P,s){const now=performance.now(),c=P.cam,ef0=cb('toggleEarthFixed');
+ if(ef0!==P.goalEf){P.goalEf=ef0;P.goal=null;c.fit=null}  /* fit lives in the view frame: a goal from the other frame is wrong */
+ if(!P.goal||now-P.goalAt>1000){P.goalAt=now;const g=fitTarget(P,s,ffOn());
   if(!P.goal||Math.abs(g.z/P.goal.z-1)>.08||Math.hypot(g.x-P.goal.x,g.y-P.goal.y)*Math.min(P.w,P.h)*.4*g.z/CF().EARTH_RADIUS>12)P.goal=g}
  if(!P.goal)return;const k=c.fit?1-Math.exp(-Math.min(.1,(now-(P.fitAt||now))/1000)*2.5):1;P.fitAt=now;const o=c.fit||P.goal;
  c.fit={x:o.x+(P.goal.x-o.x)*k,y:o.y+(P.goal.y-o.y)*k};c.planetZoom=c.planetZoom*Math.pow(P.goal.z/c.planetZoom,k)}
-function fitTarget(P,s){const R0=CF().EARTH_RADIUS,m=Math.min(P.w,P.h),tr=computePredictedTrajectory(s.b,500,1200),ef=cb('toggleEarthFixed');
+function fitTarget(P,s,light){const R0=CF().EARTH_RADIUS,m=Math.min(P.w,P.h),tr=light?null:computePredictedTrajectory(s.b,500,1200),ef=cb('toggleEarthFixed');
  const hit=tr&&(ef?tr.hasEfImpact:tr.impacted);
  if(s.role==='p'||(!hit&&s.hp>100000))return{x:0,y:0,z:clamp(1.15*R0/(R0+Math.max(s.ha||s.alt,s.alt)),.05,1)};
  const a=(CF().LAUNCH_SITE_ANGLE_0||0)+CF().EARTH_OMEGA*s.t,pts=[[R0*Math.sin(a),R0*Math.cos(a)],[s.b.rx,s.b.ry]];
  if(hit)pts.push(ef?[tr.impactXEf,tr.impactYEf]:[tr.impactX,tr.impactY]);
- const xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]),x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys),ex=Math.max(1e4,(x1-x0)/2),ey=Math.max(1e4,(y1-y0)/2);
+ /* Earth-fixed planet view turns the world by -omega*t (render.js _planetView): give the fit in that frame */
+ const w=ef?CF().EARTH_OMEGA*state.simTime:0,cw=Math.cos(w),sw=Math.sin(w),vp=pts.map(p=>[p[0]*cw-p[1]*sw,p[0]*sw+p[1]*cw]);
+ const xs=vp.map(p=>p[0]),ys=vp.map(p=>p[1]),x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys),ex=Math.max(1e4,(x1-x0)/2),ey=Math.max(1e4,(y1-y0)/2);
  return{x:(x0+x1)/2,y:(y0+y1)/2,z:clamp(Math.min(.38*P.w/ex,.3*P.h/ey)*R0/(m*.4),.5,400)}}
 const ffOn=()=>document.body.classList.contains('ff-active');
 function setQuality(v){RS=v;PS.forEach(P=>{if(!P.w)return;const w=Math.round(P.w*v),h=Math.round(P.h*v);P.hud.width=w;P.hud.height=h;if(P.worker){P.worker.postMessage({type:'resize',width:w,height:h});P.camKey=''}})}
@@ -219,8 +222,11 @@ $('lay').onclick=e=>{const b=e.target.closest('button');if(b)build(+b.dataset.n)
 function totalH(b){return b.members&&b.members.length?b.members.reduce((s,m)=>s+(Number.isFinite(m.height)?m.height:0),0)||45:(b.height>0?b.height:45)}
 function ind(c,s,P,L){BOX=[];if(!(P.vel||P.dist||P.ang))return;const b=s.b,cam=P.cam,w=P.w,h=P.h;let x,y,phi,half,gap;
  if(cam.mode==='local'){x=w/2;y=h/2;phi=-Math.PI/2;half=totalH(b)*.5*.4*cam.zoom;gap=half+34}
- else{const R=CF().EARTH_RADIUS,mpp=R/(Math.min(w,h)*.4)/cam.planetZoom,pz=cam.planetZoom;let cx=0,cy=0;if(cam.fit){cx=cam.fit.x;cy=cam.fit.y}else if(pz>1.01){const t=Math.min(1,(pz-1)/4),st=t*t*(3-2*t);cx=b.rx*st;cy=b.ry*st}
-  const r=Math.hypot(b.rx,b.ry);x=w/2+(b.rx-cx)/mpp;y=h/2-(b.ry-cy)/mpp;phi=Math.atan2(-b.ry/r,b.rx/r);half=4;gap=24}
+ else{const R=CF().EARTH_RADIUS,mpp=R/(Math.min(w,h)*.4)/cam.planetZoom,pz=cam.planetZoom;
+  /* same Earth-fixed view turn as render.js _planetView(): world -> view by -omega*t (cam.fit is already in the view frame) */
+  const va=G.ef?CF().EARTH_OMEGA*state.simTime:0,vc=Math.cos(va),vs=Math.sin(va),bx=b.rx*vc-b.ry*vs,by=b.rx*vs+b.ry*vc;
+  let cx=0,cy=0;if(cam.fit){cx=cam.fit.x;cy=cam.fit.y}else if(pz>1.01){const t=Math.min(1,(pz-1)/4),st=t*t*(3-2*t);cx=bx*st;cy=by*st}
+  const r=Math.hypot(bx,by)||1;x=w/2+(bx-cx)/mpp;y=h/2-(by-cy)/mpp;phi=Math.atan2(-by/r,bx/r);half=4;gap=24}
  if(x<-40||y<-40||x>w+40||y>h+40)return;vecSet(c,x,y,phi,s,P,clamp(L.U*.8,.55,1),gap,half+16)}
 
 /* ---------- controls: every action goes through the sim's own buttons, so its start sequence, gates and mission records stay intact ---------- */

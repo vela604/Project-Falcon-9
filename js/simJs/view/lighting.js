@@ -672,8 +672,74 @@ function drawMoon(ctx, cv) {
     ctx.clip();
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(e.cv, -W / 2, -H, W, H);
+    if (RL.lamps && RL.lamps.length && RL.ppm > 0) {     // night: pad lamps, same clip = exact hull silhouette
+      try {
+        const lc = _getLampMap(ctx, prof, RL, A0);
+        if (lc) { ctx.globalCompositeOperation = 'lighter'; ctx.drawImage(lc, -W / 2, -H, W, H); }
+      } catch (err) { /* lamp pass is cosmetic */ }
+    }
     ctx.restore();
     return true;
+  }
+
+  // ---- Point lamps (pad floodlights, landing-zone sodium lamps) ------------
+  // Cheap companion to the sun map: Lambert N.L per lamp with softened inverse-square
+  // falloff, no shadow march. Lamps arrive in metres (body frame); the map is rebuilt
+  // when the lamp geometry moves by >= 0.5 m, so it also works while the stack climbs.
+  const _lampCache = new Map();
+  const LAMP_COL = [[255, 226, 170], [255, 170, 70]];
+  function _getLampMap(ctx, prof, RL, A0) {
+    const m = ctx.getTransform(), sw = 2 * prof.ext * Math.hypot(m.a, m.b);
+    const C = sw < 28 ? 12 : sw < 80 ? 24 : 44;
+    const span = prof.aHi - prof.aLo;
+    const R = Math.max(6, Math.min(96, Math.round(C * span / (2 * prof.ext))));
+    const lamps = RL.lamps.map(L => ({ x: Math.round(L.x * 2) / 2, a: Math.round(L.a * 2) / 2, z: L.z, I: L.I, reach: L.reach, c: L.c }))
+      .filter(L => L.I > 0.02);
+    if (!lamps.length) return null;
+    const ppm = RL.ppm;
+    const key = [prof.key, C, R, Math.round(A0 * 2), Math.round(ppm * 1000),
+      lamps.map(L => L.x + ',' + L.a + ',' + L.z + ',' + L.I + ',' + L.c).join(';')].join('~');
+    let cv = _lampCache.get(key);
+    if (cv) { _lampCache.delete(key); _lampCache.set(key, cv); return cv; }
+    cv = _cvPool.pop() || _mkCv(C, R);
+    if (!cv) return null;
+    if (cv.width !== C) cv.width = C;
+    if (cv.height !== R) cv.height = R;
+    const g = cv.getContext('2d'), img = g.createImageData(C, R), d = img.data, ext = prof.ext;
+    for (let j = 0; j < R; j++) {
+      const a = prof.aHi - (j + 0.5) / R * span;
+      let r = _rAt(prof, a);
+      if (r < 0.5) r = Math.max(0.5, _rAt(prof, a + span / R) || _rAt(prof, a - span / R) || 0.5);
+      const nyRaw = -_slope(prof, a), pa = (A0 + a) / ppm;
+      for (let i = 0; i < C; i++) {
+        const x = ((i + 0.5) / C * 2 - 1) * ext;
+        let u = x / r; u = u > 1 ? 1 : u < -1 ? -1 : u;
+        const v = Math.sqrt(1 - u * u), inv = 1 / Math.hypot(u, nyRaw, v);
+        const nx = u * inv, ny = nyRaw * inv, nz = v * inv;
+        const px = u * r / ppm, pz = v * r / ppm;
+        let E = 0, cr = 0, cg = 0, cb = 0;
+        for (let k = 0; k < lamps.length; k++) {
+          const L = lamps[k], dx = L.x - px, da = L.a - pa, dz = L.z - pz;
+          const d2 = dx * dx + da * da + dz * dz, dist = Math.sqrt(d2) || 1e-3;
+          const D = (nx * dx + ny * da + nz * dz) / dist;
+          if (D <= 0) continue;
+          const att = L.I * D / (1 + d2 / (L.reach * L.reach)), c = LAMP_COL[L.c] || LAMP_COL[0];
+          E += att; cr += att * c[0]; cg += att * c[1]; cb += att * c[2];
+        }
+        const o = (j * C + i) * 4;
+        if (E < 0.004) { d[o + 3] = 0; continue; }
+        d[o] = cr / E; d[o + 1] = cg / E; d[o + 2] = cb / E;
+        d[o + 3] = (1 - Math.exp(-E)) * 0.9 * 255;      // soft shoulder: lamps never blow the hull out to flat white
+      }
+    }
+    g.putImageData(img, 0, 0);
+    _lampCache.set(key, cv);
+    if (_lampCache.size > 32) {
+      const k0 = _lampCache.keys().next().value, old = _lampCache.get(k0);
+      _lampCache.delete(k0);
+      if (old && _cvPool.length < 16) _cvPool.push(old);
+    }
+    return cv;
   }
 
   // Engine bell: CURRENT path is the bell wall (origin = attach point on the hull

@@ -196,7 +196,7 @@ function bindWindPanel() {
 // ---------------------------------------------------------------------------
 // Camera controls
 // ---------------------------------------------------------------------------
-const camera = { follow: true, zoom: 25, planetZoom: 1, followBodyIndex: 0, mode: 'local', followPadId: null };
+const camera = { follow: true, zoom: 25, planetZoom: 1, followBodyIndex: 0, mode: 'local', followPadId: null, atmo: true };
 
 function bindCameraControls() {
   document.getElementById('btnFollow').addEventListener('click', () => {

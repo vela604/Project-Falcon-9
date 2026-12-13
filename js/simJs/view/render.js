@@ -102,9 +102,41 @@ function _cameraTargetIndex() {
   if (state.bodies && state.bodies[idx]) return idx;
   return state.activeBodyIndex;
 }
+// ---------------------------------------------------------------------------
+// EARTH-FIXED PLANET VIEW
+// Planet view used to be purely inertial: with 'Earth-fixed' on, only the trail
+// and predicted path were re-framed, while the rocket, pad and camera kept
+// orbiting at 465 m/s. During fast-forward that dragged everything out of
+// frame (and a smart-fit camera that only refreshes now and then jittered).
+// Now, in planet mode with trajectoryMode === 'earthFixed', the WHOLE scene is
+// drawn in the rotating Earth frame: every world point is turned by -omega*t
+// inside worldToScreen(). The pad, ground features and the camera stay put;
+// the trail (pre-rotated per point by omega*(tNow - p.t)) and the predicted
+// path land correctly with no further changes. Inertial mode is untouched.
+// camera.fit (viewer smart zoom) is given in THIS view frame and converted
+// back to a world point in cameraWorldPosition().
+// ---------------------------------------------------------------------------
+const _PV = { a: 0, c: 1, s: 0 };
+function _planetView() {
+  let a = 0;
+  if (camera.mode === 'planet' && typeof trajectoryMode !== 'undefined' && trajectoryMode === 'earthFixed' &&
+      typeof CONFIG !== 'undefined' && Number.isFinite(CONFIG.EARTH_OMEGA)) a = CONFIG.EARTH_OMEGA * (state.simTime || 0);
+  if (a !== _PV.a) { _PV.a = a; _PV.c = Math.cos(a); _PV.s = Math.sin(a); }
+  return _PV;
+}
+// world-frame vector -> view-frame vector (identity unless the Earth-fixed planet view is on)
+function _viewVec(x, y) {
+  const pv = _planetView();
+  return pv.a ? [x * pv.c - y * pv.s, x * pv.s + y * pv.c] : [x, y];
+}
+
 function cameraWorldPosition() {
   if (camera.mode === 'planet') {
-    if (camera.fit) return { x: camera.fit.x, y: camera.fit.y }; // viewer smart zoom
+    if (camera.fit) {                                   // viewer smart zoom (view-frame point -> world)
+      const pv = _planetView();
+      return pv.a ? { x: camera.fit.x * pv.c + camera.fit.y * pv.s, y: camera.fit.y * pv.c - camera.fit.x * pv.s }
+                  : { x: camera.fit.x, y: camera.fit.y };
+    }
     const pz = (typeof camera !== 'undefined' && Number.isFinite(camera.planetZoom)) ? camera.planetZoom : 1;
     if (pz > 1.01) {
       const b = state.bodies[_cameraTargetIndex()];
@@ -207,8 +239,12 @@ function worldToScreen(wx, wy) {
     rightY = -upX;
   }
   
-  const dx = wx - cam.x,
+  let dx = wx - cam.x,
     dy = wy - cam.y;
+  if (camera.mode === 'planet') {                       // Earth-fixed planet view: rotate into the Earth frame
+    const pv = _planetView();
+    if (pv.a) { const ox = dx; dx = ox * pv.c - dy * pv.s; dy = ox * pv.s + dy * pv.c; }
+  }
   const localR = dx * rightX + dy * rightY;
   const localU = dx * upX + dy * upY;
   
@@ -255,7 +291,7 @@ function drawSky(altitude) {
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   if (typeof SimLighting !== 'undefined') SimLighting.drawBackdrop(ctx, canvas, altitude);
-  if (camera.viewer && camera.mode === 'local') drawViewerSky(altitude);
+  if (camera.mode === 'local') drawViewerSky(altitude); // clouds/specks: viewer + main sim
 }
 
 // ---- Viewer-page sky: world-anchored clouds + faint motion specks ----
@@ -566,7 +602,7 @@ function drawEarth() {
   ctx.beginPath();
   ctx.arc(cx, cy, Rpx, 0, Math.PI * 2);
   ctx.fill();
-  if (camera.viewer && camera.atmo && camera.mode === 'planet') drawViewerAir(cx, cy, mpp);
+  if (camera.atmo && camera.mode === 'planet') drawViewerAir(cx, cy, mpp);
 }
 
 // ---------------------------------------------------------------------------
@@ -697,7 +733,7 @@ function drawRemoteArea() {
     const mp = pts[midIdx];
     // Offset radially outward 40 px so the text floats just off the disc.
     const [sx, sy] = worldToScreen(mp.x, mp.y);
-    const nx = mp.x / R, ny = mp.y / R;
+    const [nx, ny] = _viewVec(mp.x / R, mp.y / R);
     const labelX = sx + nx * 40;
     const labelY = sy - ny * 40;
     
@@ -1293,6 +1329,13 @@ function drawLaunchPad() {
 
   // Lighting at the pad (shared with the landing pads; computed once per frame).
   const PL = _padLight(), pal = PL.pal, palFar = PL.palFar;
+  // Lamp positions for the vehicle shader (pad metres: x east, y up). Strongback lamp rides the tilt.
+  {
+    const _L = _PAD.lamps || (_PAD.lamps = []); _L.length = 0;
+    for (const Lg of g.lights) if (Lg.k === 'f') _L.push({ x: Lg.x, y: Lg.y, I: 0.9 });
+    const _ty = g.hS + 1.2;
+    _L.push({ x: g.sx - Math.sin(tiltA) * _ty, y: Math.cos(tiltA) * _ty, I: 0.6 });
+  }
 
   ctx.save();
   ctx.translate(sitePx, sitePy);
@@ -2074,7 +2117,8 @@ function drawBodyAsTriangle(body, isActive) {
   // velocity. In the inertial world frame the nose direction is
   // (-sin θ, cos θ); screen y is flipped, so the on-screen angle is
   // atan2(-cos θ, -sin θ).
-  const screenAngle = Math.atan2(-Math.cos(body.theta), -Math.sin(body.theta));
+  const _nv = _viewVec(-Math.sin(body.theta), Math.cos(body.theta));   // nose direction in the view frame
+  const screenAngle = Math.atan2(-_nv[1], _nv[0]);
   
   const size = isActive ? 10 : 7;
   
@@ -2922,6 +2966,10 @@ function _plumeLengthM(body, totalThrust, maxSingleF, single, thr) {
 
 function drawBodyRocket(body, isActive, bodyIdx) {
   globalThis._ROCKET_LIGHT = (typeof SimLighting !== 'undefined' && camera.mode !== 'planet') ? SimLighting.rocketLight(body) : null;
+  if (globalThis._ROCKET_LIGHT) {                       // night: pad / landing-zone lamps join the sun+moon shading
+    globalThis._ROCKET_LIGHT.lamps = _lampsForBody(body);
+    globalThis._ROCKET_LIGHT.ppm = 1 / metersPerPixel();
+  }
   try { _drawBodyRocketInner(body, isActive, bodyIdx); }
   finally { globalThis._ROCKET_LIGHT = null; }
 }
@@ -3930,6 +3978,18 @@ function _clearAllTrails() {
   _colorByKey.clear();
 }
 
+// Keep memory bounded WITHOUT chopping the start off the trail: when full, thin the
+// oldest half (every 2nd point; gap markers always kept). Long fast-forwards used to
+// lose their first minutes; now old parts just get a little coarser (sagitta stays
+// far below a pixel on orbital arcs).
+const _TRAIL_MAX = 4000;
+function _trimTrail(trail) {
+  if (trail.length <= _TRAIL_MAX) return;
+  const n = trail.length >> 1, keep = [];
+  for (let i = 0; i < n; i++) if ((i & 1) === 0 || trail[i].gap) keep.push(trail[i]);
+  trail.splice(0, n, ...keep);
+}
+
 function _updateTrailOne(b) {
   if (!b || !Number.isFinite(b.rx) || !Number.isFinite(b.ry)) return;
   const trail = _trailOf(b);
@@ -3946,6 +4006,17 @@ function _updateTrailOne(b) {
   const dt = state.simTime - lastT;
   if (lastT >= 0 && dt < 0.15) return;
   
+  // Fast-forward samples (trailSample) can be AHEAD of this pane's state.simTime, because state
+  // messages are throttled while samples arrive immediately. Appending the (older) state point
+  // after them zig-zagged the trail back in time and planted gap markers = visible cuts.
+  {
+    const tl = trail.length ? trail[trail.length - 1] : null;
+    if (tl && Number.isFinite(tl.t) && tl.t >= state.simTime - 0.1) {
+      _lastSampleSet(b, Math.max(lastT, state.simTime));
+      return;
+    }
+  }
+  
   const thrustNow = (b.engines || []).reduce((s, e) => s + (e.currentF || 0), 0);
   
   // Huge gap — path unknown. Mark gap so draw breaks stroke cleanly.
@@ -3961,7 +4032,7 @@ function _updateTrailOne(b) {
     }
     trail.push({ rx: b.rx, ry: b.ry, t: state.simTime, vx: b.vx || 0, vy: b.vy || 0, thrust: thrustNow, gap: true });
     _lastSampleSet(b, state.simTime);
-    if (trail.length > 4000) trail.splice(0, trail.length - 4000);
+    _trimTrail(trail);
     return;
   }
   
@@ -3992,7 +4063,7 @@ function _updateTrailOne(b) {
   
   trail.push({ rx: b.rx, ry: b.ry, t: state.simTime, vx: b.vx || 0, vy: b.vy || 0, thrust: thrustNow });
   _lastSampleSet(b, state.simTime);
-  if (trail.length > 4000) trail.splice(0, trail.length - 4000);
+  _trimTrail(trail);
 }
 
 function _projectTrailPoint(p, earthFixed, omega, tNow) {
@@ -4126,13 +4197,17 @@ function _pushTrailSample(key, rx, ry, t, vx, vy) {
   if (!Number.isFinite(rx) || !Number.isFinite(ry) || !Number.isFinite(t)) return;
   let trail = _trailById.get(key);
   if (!trail) { trail = []; _trailById.set(key, trail); }
-  const last = trail[trail.length - 1];
+  let last = trail[trail.length - 1];
+  if (last && Number.isFinite(last.t) && t < last.t - 0.05) {     // out of order: drop the newer tail, don't zig-zag
+    while (trail.length && Number.isFinite(trail[trail.length - 1].t) && trail[trail.length - 1].t > t + 0.05) trail.pop();
+    last = trail[trail.length - 1];
+  }
   if (last && Number.isFinite(last.t) && Math.abs(t - last.t) < 0.05) return;
   if (last && Number.isFinite(last.t)) {
     const span = t - last.t;
-    if (span > 2.0) {
+    if (span > 60.0) {                                           // only a truly unknown path breaks the stroke
       trail.push({ rx, ry, t, vx: vx || 0, vy: vy || 0, gap: true });
-      if (trail.length > 4000) trail.splice(0, trail.length - 4000);
+      _trimTrail(trail);
       return;
     }
     if (span > 0.5) {
@@ -4156,7 +4231,7 @@ function _pushTrailSample(key, rx, ry, t, vx, vy) {
     }
   }
   trail.push({ rx, ry, t, vx: vx || 0, vy: vy || 0 });
-  if (trail.length > 4000) trail.splice(0, trail.length - 4000);
+  _trimTrail(trail);
 }
 
 function drawTrail() {
@@ -4238,7 +4313,6 @@ function renderFrame() {
   drawPredictedTrajectory();
   drawTrail();
   drawRocket();
-  drawPadLightOnBodies();
   return;
 }
 
@@ -4258,69 +4332,39 @@ drawGroundFx('back');
   drawSeparationFlash();
   drawPayloadReleaseCue();
   }
+
 // ---------------------------------------------------------------------------
-// Pad and landing-zone lamps lighting the vehicles near them (night only).
-// Additive light clipped to each body; strength falls off with distance from
-// the lamp, and the side facing the lamp is brighter.
+// Pad and landing-zone lamps as real point lights for the hull shader
+// (SimLighting.drawShadeSlice adds them per pixel from the surface normal).
+// Returns lamps in the body frame, metres: x across, a along the axis from the
+// base, z toward the viewer. Night only; null when nothing is close.
 // ---------------------------------------------------------------------------
-function drawPadLightOnBodies() {
-  if (camera.mode !== 'local' || !state.bodies.length) return;
+function _lampsForBody(body) {
+  if (!body || body.__isVirtualPad) return null;
   const night = _padLight(true).pal.night;
-  if (!(night > 0.02)) return;
-  const R = CONFIG.EARTH_RADIUS, mpp = metersPerPixel();
+  if (!(night > 0.02)) return null;
+  const R = CONFIG.EARTH_RADIUS, th = body.theta || 0, cT = Math.cos(th), sT = Math.sin(th);
+  const out = [];
+  const add = (wx, wy, depth, I, reach, col) => {
+    const dx = wx - body.rx, dy = wy - body.ry;
+    const across = dx * cT + dy * sT, along = -dx * sT + dy * cT;
+    if (Math.abs(across) > 220 || Math.abs(along) > 220) return;
+    out.push({ x: across, a: along, z: depth, I: Math.round(I * night * 20) / 20, reach, c: col });
+  };
+  if (typeof launchSiteWorldPosition === 'function' && _PAD.lamps && _PAD.lamps.length) {
+    const site = launchSiteWorldPosition(state.simTime);
+    const ux = Math.sin(site.phi), uy = Math.cos(site.phi), ex = Math.cos(site.phi), ey = -Math.sin(site.phi);
+    for (const L of _PAD.lamps) add(site.x + ex * L.x + ux * L.y, site.y + ey * L.x + uy * L.y, 14, L.I, 26, 0);
+  }
   const spin = (CONFIG.LAUNCH_SITE_ANGLE_0 || 0) + CONFIG.EARTH_OMEGA * state.simTime;
-  // lamps in pad coordinates: x = metres east, y = height
-  const sites = [{ arc: 0, h: 0, color: '255,226,170', reach: 70, lamps: [[-19, 24], [19, 24], [40, 17]] }];
   for (const p of CONFIG.LANDING_PADS || []) {
     if (!p || p.enabled === false || !p.lights) continue;
-    const r = p.radiusM || 20, lamps = [];
-    for (const sg of [-1, 1]) for (const d of [1.9, 8.5]) lamps.push([sg * (r + d), 0.42]);
-    sites.push({ arc: p.arcOffsetM || 0, h: p.heightM || 0, color: '255,170,70', reach: Math.max(45, r * 1.8), lamps });
-  }
-  for (const b of state.bodies) {
-    if (!b || b.__isVirtualPad) continue;
-    const len = b.members && b.members.length
-      ? b.members.reduce((t, m) => t + (m.height || 0), 0) || 45 : (b.height || 5);
-    const wid = b.width || (b.members && b.members[0] && b.members[0].width) || 3.7;
-    const ax = -Math.sin(b.theta), ay = Math.cos(b.theta);   // base -> nose
-    const sx = Math.cos(b.theta), sy = Math.sin(b.theta);    // across the body
-    const [bx, by] = worldToScreen(b.rx, b.ry);
-    const [tx, ty] = worldToScreen(b.rx + ax * len, b.ry + ay * len);
-    const hw = Math.max(0.6, wid / 2 / mpp);
-    const [ex, ey] = worldToScreen(b.rx + sx * wid / 2, b.ry + sy * wid / 2);
-    const el = Math.hypot(ex - bx, ey - by) || 1, qx = (ex - bx) / el * hw, qy = (ey - by) / el * hw;
-    for (const site of sites) {
-      const a = spin + site.arc / R, ux = Math.sin(a), uy = Math.cos(a), rx = Math.cos(a), ry = -Math.sin(a);
-      const ox = (R + site.h) * ux, oy = (R + site.h) * uy;
-      if (Math.hypot(b.rx - ox, b.ry - oy) > 260) continue;
-      for (const [lx, lh] of site.lamps) {
-        const wx = ox + rx * lx + ux * lh, wy = oy + ry * lx + uy * lh;
-        const side = (wx - b.rx) * sx + (wy - b.ry) * sy >= 0 ? 1 : -1;
-        const SEG = 8;
-        for (let i = 0; i < SEG; i++) {
-          const f0 = i / SEG, f1 = (i + 1) / SEG, fm = (f0 + f1) / 2;
-          const d = Math.hypot(b.rx + ax * len * fm - wx, b.ry + ay * len * fm - wy);
-          const k = night * 0.42 / (1 + (d / site.reach) * (d / site.reach));
-          if (k < 0.008) continue;
-          const x0 = bx + (tx - bx) * f0, y0 = by + (ty - by) * f0;
-          const x1 = bx + (tx - bx) * f1, y1 = by + (ty - by) * f1;
-          const g = ctx.createLinearGradient(x0 + qx * side, y0 + qy * side, x0 - qx * side, y0 - qy * side);
-          g.addColorStop(0, 'rgba(' + site.color + ',' + k.toFixed(3) + ')');
-          g.addColorStop(1, 'rgba(' + site.color + ',' + (k * 0.12).toFixed(3) + ')');
-          ctx.save();
-          ctx.globalCompositeOperation = 'lighter';
-          ctx.fillStyle = g;
-          ctx.beginPath();
-          ctx.moveTo(x0 + qx, y0 + qy); ctx.lineTo(x1 + qx, y1 + qy);
-          ctx.lineTo(x1 - qx, y1 - qy); ctx.lineTo(x0 - qx, y0 - qy);
-          ctx.closePath(); ctx.fill();
-          // bright rim on the edge that faces the lamp
-          ctx.strokeStyle = 'rgba(' + site.color + ',' + Math.min(0.9, k * 1.8).toFixed(3) + ')';
-          ctx.lineWidth = Math.max(1, hw * 0.22);
-          ctx.beginPath(); ctx.moveTo(x0 + qx * side, y0 + qy * side); ctx.lineTo(x1 + qx * side, y1 + qy * side); ctx.stroke();
-          ctx.restore();
-        }
-      }
+    const r = p.radiusM || 20, a = spin + (p.arcOffsetM || 0) / R, h = R + (p.heightM || 0);
+    const ux = Math.sin(a), uy = Math.cos(a), ex = Math.cos(a), ey = -Math.sin(a);
+    for (const sg of [-1, 1]) for (const d of [1.9, 8.5]) {
+      const lx = sg * (r + d);
+      add(h * ux + ex * lx + ux * 0.42, h * uy + ey * lx + uy * 0.42, 5, 0.5, 11, 1);
     }
   }
+  return out.length ? out : null;
 }
