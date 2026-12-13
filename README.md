@@ -1,1 +1,90 @@
-# Project-Falcon-9
+# Project Falcon 9 — Autonomous GNC & Trajectory Optimization Research Simulator
+
+A deterministic, multi-threaded orbital flight simulator, autonomous Guidance, Navigation & Control (GNC) suite, and offline trajectory optimizer calibrated against the **SpaceX Falcon 9 Block 5**.
+
+Built to investigate real launch-vehicle flight mechanics end-to-end: from pad liftoff through orbital insertion, controlled upper-stage deorbit, and autonomous first-stage recovery (**RTLS** and **ASDS**) without scripted trajectories or physics shortcuts.
+
+<!-- ![Mission Demo](assets/demo.gif) -->
+
+---
+
+## Core Research Findings & Benchmarks
+
+| Benchmark | Result | Engineering Driver |
+|---|---|---|
+| **Orbital Insertion Floor** | **0.9 m** apo–peri split (320 × 320 km, 12 t payload) | Reduced from 26 m by eliminating 4 stacked errors: 10× tighter RCS trim deadband, payload-frame apex prediction, honest nose-axis eject kick, and exact Kepler $\omega_{\text{tgt}}$ feedforward. |
+| **Autonomous RTLS Touchdown** | **~0.2 m** downrange, **0.25°** tilt, **0.0000 mm** hop | Solved underactuated 2-input (thrust + gimbal) → 6-state landing via Center of Percussion ($z = x - \ell\theta$), 3:1 cascaded loops, 8 m no-hover throttle fade, and mass-adaptive $V_{\text{TD}}$. |
+| **ASDS vs. RTLS Optimization** | ASDS: **0.05–0.15 m** in ~5–6 evals (guaranteed) | ASDS moves the ship against a linear ballistic impact point (bracketed secant on `dr`); RTLS tunes an entry-burn bias inside a coupled aero/GNC feedback loop (golden-section on composite score). |
+| **Vehicle & Flight Validation** | Derived masses within **~0.5%** of F9 Block 5 | All dry/wet masses derived from tank volumes, materials, and engine TWR; mission event timings cross-checked against SpaceX launches, identifying the ~1,000 kg payload margin in the Falcon 9 User's Guide. |
+
+---
+
+## Technical Documentation
+
+All equations, modeling trade-offs, and solver architectures live in three dedicated documents at the repository root:
+
+* **[`ARCHITECTURE.md`](ARCHITECTURE.md)** — Simulated world & vehicle–environment physics (80 Hz RK4, rotating Earth, US76 atmosphere, Mach-dependent PCHIP drag, Barrowman + Allen-Perkins aero, lattice grid fins, NASA SP-106 propellant slosh), derived-mass component system, and strict physics–guidance thread isolation.
+* **[`GUIDANCE.md`](GUIDANCE.md)** — Modular autonomous GNC (`leoInsertionV3` & `orbitalMissionGNCV1`), one-tick-ahead disturbance cancellation, net-zero-force RCS, parallel dual-body orchestration, 7-phase RTLS/ASDS booster recovery, and the 26 m → 0.9 m insertion precision analysis.
+* **[`ATLAS_PRISM.md`](ATLAS_PRISM.md)** — Deterministic offline optimization engines: **SERENO FLUX** (parallel ascent & orbital insertion search over an integer lattice with a continuous `0`–`1` time–fuel trade-off) and **LB NOVA-6** (mid-flight snapshot-reusing booster recovery optimizer).
+
+---
+
+## System Overview
+
+### 1. Zero-Shortcut Physics & Strict GNC Isolation
+* **Real Actuator & Propellant Physics:** Thrust emerges from $\dot{m} \cdot V_e(P_a)$ with ambient-pressure nozzle loss and turbopump spool transients (3 s startup / 2 s shutdown). Gimbals and titanium lattice grid fins are acceleration-limited actuators. Propellant slosh follows Abramson / NASA SP-106 with two-way CoM and angular-momentum coupling.
+* **True Flight-Software Boundary:** `guidance.worker.js` runs in an isolated Web Worker scope with no access to `physics.js` or `CONFIG`. It receives snapshots through an optional IMU noise layer, derives its own mass/aero estimates, and sends actuator commands directly to `physics.worker.js` over a `MessageChannel`.
+
+### 2. Autonomous Dual-Body Mission (`orbitalMissionGNCV1`)
+After booster MECO and bell-clearance-gated stage separation, two independent GNC pipelines fly concurrently:
+* **Upper Stage:** AoA-biased ascent burn → RCS apogee trim → net-zero-force coast → spool- and kick-compensated circularization → payload-frame apex deployment → fuel-bounded steep deorbit (`rp = R - 600 km`).
+* **Booster:** 7-phase autonomous return (**Flip → Boostback → Pre-Entry → Entry Burn → Post-Entry Steer → Align → Landing Burn**) supporting both **RTLS** and dynamic ocean-zone **ASDS** deployment.
+
+### 3. Deterministic Mission & Recovery Optimization (`atlas-prism/`)
+* **SERENO FLUX:** Multi-worker parameter sweep (`OPT-MECO X5` → `ZETA-HELIX 1R` → `CONVO-LEAD E3`) over quantized `(MECO, G, T, AoA bias, circ lead)` under hard flight-envelope limits (`Max Q ≤ 31 kPa`, `Max G ≤ 6.02`) and pseudo-Huber orbital scoring.
+* **LB NOVA-6:** Captures a single mid-flight physics + guidance snapshot at Entry Burn (`ebSnap`), finds the safest landing-burn ignition altitude plateau (balancing $F_{\max}$ saturation against $F_{\min}$ hover-stall), optimizes RTLS bias or ASDS ship placement, and flags low-margin RTLS missions (`< 1,000 kg` remaining) for ASDS switchover.
+
+---
+
+## Core Research Structure
+
+> *Only core simulation, GNC, and optimization modules are listed below. Auxiliary UI pages, visualizers, stylesheets, and historical experiments (`archive/`) are omitted here for clarity.*
+
+```text
+Project-Falcon-9/
+├── simulation.html                 # Live flight simulator
+├── guidance-tester2.html           # Headless-parity GNC calibration bench
+├── js/
+│   ├── componentLibrary.js         # Hardware physics specs (Merlin 1D+, MVacD, grid fins, legs, materials)
+│   ├── fleet.js                    # Derived-mass vehicle records (F9 Block 5) & stack validation
+│   ├── config.js                   # Earth, atmosphere, slosh & mission physical constants
+│   ├── guideConfigDefaults.js      # Hand-tuned baseline vs. SERENO FLUX / LB NOVA-6 presets
+│   └── simJs/
+│       ├── core/                   # 80 Hz RK4 physics, US76 atmosphere, aero, grid fins, slosh, RCS
+│       ├── guidance/               # Modular GNC blocks, vehicle derivation mirror, net-zero-force RCS, IMU
+│       └── threads/                # Isolated physics, guidance & trajectory Web Workers + Float64Array buffers
+├── atlas-prism/
+│   ├── standard/                   # SERENO FLUX (ascent/orbit) & LB NOVA-6 (booster landback) engines
+│   └── lib/                        # Worker pool, integer lattice, bootstrapper & deterministic sim hook
+├── ARCHITECTURE.md                 # Physics, environment & vehicle interaction
+├── GUIDANCE.md                     # Autonomous orbital & RTLS/ASDS recovery GNC
+└── ATLAS_PRISM.md                  # Offline trajectory & recovery optimization
+```
+
+---
+
+## Running Locally
+
+Web Workers require serving over HTTP rather than `file://`:
+
+```bash
+python3 -m http.server 8000
+```
+
+Open `http://localhost:8000/simulation.html` (or `/atlas-prism/index.html` for the optimizers).
+
+---
+
+## Active Research Direction
+
+* **2D Planar → 3D 6-DOF Migration:** Extending the physics core, quaternion attitude dynamics, 3-axis aerodynamic/slosh coupling, and GNC architecture into a lightweight 3D WebGL engine optimized for low-spec hardware.

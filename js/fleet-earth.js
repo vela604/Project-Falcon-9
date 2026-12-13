@@ -7,7 +7,7 @@
 //     the night side (city lights) creeps into view.
 //   • A canvas overlay adds rocket launches (with staging) and passing satellites.
 //   • Dims while you type in a form. Falls back to a CSS gradient without WebGL.
-// Textures come from js/earth-textures.js (window.EARTH_TEX).
+// Textures come from js/earth-textures2.js (window.EARTH_TEX).
 // ============================================================================
 (function () {
   var bg = document.getElementById('earthBg'), cv = document.getElementById('earthGL'), fx = document.getElementById('earthFX');
