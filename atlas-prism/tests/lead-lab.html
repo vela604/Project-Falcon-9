@@ -39,7 +39,7 @@ h2{font-size:14px;margin:14px 0 8px}pre{white-space:pre-wrap;font-size:11.5px;ba
   const $ = (id) => document.getElementById(id);
   const S = { pool: null, poolReady: false, running: false, orbitKm: 320, orbitApoKm: 320, orbitPeriKm: 320 };
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const stacks = (typeof loadStacks === 'function' ? loadStacks() : []).filter((s) => s && s.sequence === 'standard' && s.locked);
+  const stacks = (typeof loadStacks === 'function' ? loadStacks() : []).filter((s) => s && s.sequence === 'standard');
   $('stackSel').innerHTML = stacks.length ? stacks.map((s) => '<option value="' + esc(s.id) + '">' + esc(s.name) + '</option>').join('') : '<option value="">(no eligible stacks)</option>';
   function saValuesFor(meco, G, T, bias, lead) {
     const a1 = S.orbitApoKm, a2 = S.orbitPeriKm;
