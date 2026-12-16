@@ -205,10 +205,10 @@ function fitTarget(P,s,light){const R0=CF().EARTH_RADIUS,m=Math.min(P.w,P.h),tr=
  /* Earth-fixed planet view turns the world by -omega*t (render.js _planetView): give the fit in that frame */
  const w=ef?CF().EARTH_OMEGA*state.simTime:0,cw=Math.cos(w),sw=Math.sin(w),vp=pts.map(p=>[p[0]*cw-p[1]*sw,p[0]*sw+p[1]*cw]);
  const xs=vp.map(p=>p[0]),ys=vp.map(p=>p[1]),x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys),ex=Math.max(1e4,(x1-x0)/2),ey=Math.max(1e4,(y1-y0)/2);
- return{x:(x0+x1)/2,y:(y0+y1)/2,z:clamp(Math.min(.38*P.w/ex,.3*P.h/ey)*R0/(m*.4),.5,400)}}
+ return{x:(x0+x1)/2,y:(y0+y1)/2,z:clamp(Math.min(.38*P.w/ex,.3*P.h/ey)*R0/(m*.4),.05,400)}}
 const ffOn=()=>document.body.classList.contains('ff-active');
 function setQuality(v){RS=v;PS.forEach(P=>{if(!P.w)return;const w=Math.round(P.w*v),h=Math.round(P.h*v);P.hud.width=w;P.hud.height=h;if(P.worker){P.worker.postMessage({type:'resize',width:w,height:h});P.camKey=''}})}
-function zoomBy(P,f){P.smart=false;P.cam.fit=null;smartBtn(P);if(P.cam.mode==='planet')P.cam.planetZoom=clamp(P.cam.planetZoom*f,.5,60);else P.zf=clamp(P.zf*f,.1,20)}
+function zoomBy(P,f){P.smart=false;P.cam.fit=null;smartBtn(P);if(P.cam.mode==='planet')P.cam.planetZoom=clamp(P.cam.planetZoom*f,.05,60);else P.zf=clamp(P.zf*f,.1,20)}
 function syncChips(){PS.forEach(P=>P.el.querySelectorAll('.chip').forEach(b=>b.classList.toggle('on',!!P[b.dataset.k])))}
 function build(n){G.n=n;panes.dataset.n=n;PS.forEach(P=>P.el.hidden=P.i>=n);glyphs()}
 const GL={p:{1:[[0,0,16,16]],2:[[0,0,16,7.5],[0,8.5,16,7.5]],3:[[0,0,16,7.5],[0,8.5,7.5,7.5],[8.5,8.5,7.5,7.5]],4:[[0,0,7.5,7.5],[8.5,0,7.5,7.5],[0,8.5,7.5,7.5],[8.5,8.5,7.5,7.5]]}};
