@@ -31,6 +31,9 @@ const GuideDebrief = (function () {
   const BURN_OFF_MDOT = 0.01;     // ... and it ENDS only at full shutdown: the spool-down tail is part of the burn
   const BURN_END_HOLD_S = 0.4;    // must stay below threshold this long to close a burn
   const MAX_APSIS_MARKS = 8;
+  const LAND_ROW_DT = 0.05;         // series step during the landing burn, up to engine-off
+  const LAND_TAIL_S = 0.5;          // ... and this long after engine-off
+  const SERIES_CAP = 6000;
 
   function create() {
     return {
@@ -51,18 +54,19 @@ const GuideDebrief = (function () {
     if (Array.isArray(a) && a.length) { let s = 0; for (let i = 0; i < a.length; i++) s += _num(a[i]); return s; }
     return _num(b && b.fuelMass);
   }
-  const _ES = { mdot: 0, thrust: 0, Fmax: 0, FmaxOn: 0, frac: 0, nOn: 0, nTot: 0, ve: 0 };   // scratch, reused: never retained by callers
+  const _ES = { tgt: 0, mdot: 0, thrust: 0, Fmax: 0, FmaxOn: 0, frac: 0, nOn: 0, nTot: 0, ve: 0 };   // scratch, reused: never retained by callers
   function _engSums(b) {
     const en = (b && b.engines) || [];
-    let mdot = 0, thrust = 0, Fmax = 0, FmaxOn = 0, nOn = 0, veSum = 0, veN = 0;
+    let tgt = 0, mdot = 0, thrust = 0, Fmax = 0, FmaxOn = 0, nOn = 0, veSum = 0, veN = 0;
     for (let j = 0; j < en.length; j++) {
       const e = en[j]; if (!e) continue;
       const m = _num(e.massFlowRate), ve = _num(e.Ve);
       mdot += m; thrust += m * ve; Fmax += _num(e.Fmax);
+      tgt += _num(e.targetMassFlowRate, m);      // commanded mass flow (what guidance asked for, not what the pump delivers yet)
       if (m > 0.5) { nOn++; FmaxOn += _num(e.Fmax); }
       if (ve > 0) { veSum += ve; veN++; }
     }
-    _ES.mdot = mdot; _ES.thrust = thrust; _ES.Fmax = Fmax; _ES.FmaxOn = FmaxOn; _ES.frac = FmaxOn > 0 ? thrust / FmaxOn : 0; _ES.nOn = nOn; _ES.nTot = en.length; _ES.ve = veN ? veSum / veN : 0;
+    _ES.tgt = tgt; _ES.mdot = mdot; _ES.thrust = thrust; _ES.Fmax = Fmax; _ES.FmaxOn = FmaxOn; _ES.frac = FmaxOn > 0 ? thrust / FmaxOn : 0; _ES.nOn = nOn; _ES.nTot = en.length; _ES.ve = veN ? veSum / veN : 0;
     return _ES;
   }
   function _role(b) {
@@ -82,6 +86,22 @@ const GuideDebrief = (function () {
   }
   function _round(x, p) { if (!Number.isFinite(x)) return null; const k = Math.pow(10, p); return Math.round(x * k) / k; }
 
+  // True when every running engine is being commanded AND has finished spooling up: only then is the delivered
+  // thrust a throttle setting. Spool-up / spool-down ramps must not show up as "minimum throttle".
+  function _steady(b, trk) {
+    const en = (b && b.engines) || [], lit = trk.lit || (trk.lit = []);
+    let on = 0, ramp = false;
+    for (let j = 0; j < en.length; j++) {
+      const e = en[j]; if (!e) continue;
+      const m = _num(e.massFlowRate), t = _num(e.targetMassFlowRate, m);
+      if (m <= 0.5) { lit[j] = false; continue; }
+      on++;
+      if (t > 0 && m >= 0.999 * t) lit[j] = true;
+      if (!(t > 0) || !lit[j]) ramp = true;
+    }
+    return on > 0 && !ramp;
+  }
+
   // Some snapshot paths carry no usable engine Fmax. Fall back to the largest per-engine thrust ever seen on the body.
   function _applyRef(eng, trk) {
     if (!trk || !(eng.nOn > 0)) return;
@@ -89,6 +109,9 @@ const GuideDebrief = (function () {
     if (pe > (trk.perEng || 0)) trk.perEng = pe;
     if (!(eng.FmaxOn > 0) && trk.perEng > 0) { eng.FmaxOn = trk.perEng * eng.nOn; eng.frac = eng.thrust / eng.FmaxOn; }
   }
+
+  // significant digits, not decimals: eccentricity spans 1 down to 1e-9
+  function _sig(x, n) { return Number.isFinite(x) ? Number(x.toPrecision(n)) : null; }
 
   // ----------------------------------------------------------- orbit maths
   // Inertial state -> conic elements. Returns null for unbound/degenerate states.
@@ -99,7 +122,9 @@ const GuideDebrief = (function () {
     const h = rx * vy - ry * vx;
     if (!(E < 0)) return { bound: false, eps: E, h };
     const a = -GM / (2 * E);
-    const e = Math.sqrt(Math.max(0, 1 + (2 * E * h * h) / (GM * GM)));
+    // eccentricity VECTOR: sqrt(1 + 2Eh^2/GM^2) cancels to noise below e ~ 1e-7 on near-circular orbits
+    const rv = rx * vx + ry * vy, k = v2 - GM / r;
+    const e = Math.hypot(k * rx - rv * vx, k * ry - rv * vy) / GM;
     const ra = a * (1 + e), rp = a * (1 - e);
     return {
       bound: true, a, e, ra, rp, eps: E, h,
@@ -174,12 +199,12 @@ const GuideDebrief = (function () {
       t: _round(T, 3),
       tPlus: D.liftoffT == null ? null : _round(T - D.liftoffT, 3),
       bodyIdx: idx, bodyId: b.id, role: _role(b),
-      alt: _round(r - Re, 1),                              // above mean sea level
-      altSite: _round(r - Rs, 1),                          // above launch-site ground
-      vr: _round(vr, 3), vtEf: _round(vtEf, 3), vtI: _round(vtI, 3),
-      vEf: _round(Math.hypot(vr, vtEf), 3), vI: _round(Math.hypot(vx, vy), 3),
-      gamma: _round(Math.atan2(vr, vtEf) * R2D, 3),
-      theta: _round(_num(b.theta) * R2D, 3), tilt: _round(tilt, 3), omega: _round(_num(b.omega) * R2D, 4),
+      alt: _round(r - Re, 3),                              // above mean sea level
+      altSite: _round(r - Rs, 3),                          // above launch-site ground
+      vr: _round(vr, 4), vtEf: _round(vtEf, 4), vtI: _round(vtI, 4),
+      vEf: _round(Math.hypot(vr, vtEf), 4), vI: _round(Math.hypot(vx, vy), 4),
+      gamma: _round(Math.atan2(vr, vtEf) * R2D, 5),
+      theta: _round(_num(b.theta) * R2D, 4), tilt: _round(tilt, 4), omega: _round(_num(b.omega) * R2D, 5),
       phiEfDeg: _round(phiEf * R2D, 5),
       downrangeKm: _round(Rs * _wrapPi(phiEf - phi0) / 1000, 3),
       q: _round(_qPa(b) / 1000, 3),
@@ -191,20 +216,20 @@ const GuideDebrief = (function () {
     };
     if (Array.isArray(b.memberFuel)) s.fuelByMember = b.memberFuel.map((x) => _round(_num(x), 2));
     if (trk) s.cum = {
-      fuelUsed: _round(trk.cum.fuelUsed, 2), dvThrust: _round(trk.cum.dvThrust, 3),
-      dvRcs: _round(trk.cum.dvRcs, 3), burnT: _round(trk.cum.burnT, 3), rcsT: _round(trk.cum.rcsT, 3),
+      fuelUsed: _round(trk.cum.fuelUsed, 2), dvThrust: _round(trk.cum.dvThrust, 4),
+      dvRcs: _round(trk.cum.dvRcs, 4), burnT: _round(trk.cum.burnT, 3), rcsT: _round(trk.cum.rcsT, 3),
     };
     if (orb && orb.bound) {
       s.orbit = {
-        ha: _round(orb.ha / 1000, 3), hp: _round(orb.hp / 1000, 3), e: _round(orb.e, 6),
-        a: _round(orb.a / 1000, 3), period: _round(orb.period, 2), eps: _round(orb.eps / 1e6, 4),
+        ha: _round(orb.ha / 1000, 6), hp: _round(orb.hp / 1000, 6), e: _sig(orb.e, 10),
+        a: _round(orb.a / 1000, 6), period: _round(orb.period, 3), eps: _round(orb.eps / 1e6, 4),
         h: _round(orb.h / 1e9, 6),
       };
       const dv = dvAtApogee(orb, GM, Re, ctx.targets ? ctx.targets.periKm : undefined);
       s.dv = {};
-      for (const k in dv) s.dv[k] = _round(dv[k], 3);
+      for (const k in dv) s.dv[k] = _round(dv[k], 4);
       const imp = impactOf(rx, ry, vx, vy, T, GM, Re, wE, phi0, Rs);
-      if (imp) s.impact = { tof: _round(imp.tof, 2), t: _round(imp.t, 2), phiEfDeg: _round(imp.phiEfDeg, 4), downrangeKm: _round(imp.downrangeKm, 3) };
+      if (imp) s.impact = { tof: _round(imp.tof, 3), t: _round(imp.t, 3), phiEfDeg: _round(imp.phiEfDeg, 4), downrangeKm: _round(imp.downrangeKm, 3) };
     } else if (orb) {
       s.orbit = { bound: false };
     }
@@ -212,10 +237,10 @@ const GuideDebrief = (function () {
       try {
         const d = ctx.derive(snap, idx);
         if (d && d.massProps) {
-          s.mass = _round(d.massProps.M, 1); s.dryMass = _round(d.massProps.dryMass, 1);
-          if (Number.isFinite(d.altitudeAGL)) s.altAGL = _round(d.altitudeAGL, 2);
+          s.mass = _round(d.massProps.M, 2); s.dryMass = _round(d.massProps.dryMass, 2);
+          if (Number.isFinite(d.altitudeAGL)) s.altAGL = _round(d.altitudeAGL, 3);
           if (eng.ve > 0 && s.mass > fuel && fuel > 0) {
-            s.dvAvail = _round(eng.ve * Math.log(s.mass / (s.mass - fuel)), 2);   // Tsiolkovsky, all remaining propellant
+            s.dvAvail = _round(eng.ve * Math.log(s.mass / (s.mass - fuel)), 4);   // Tsiolkovsky, all remaining propellant
           }
         }
       } catch (e) { /* mass is optional */ }
@@ -321,6 +346,7 @@ const GuideDebrief = (function () {
       if (eng.mdot > BURN_MDOT_KGS) {
         if (!trk.burning) {
           trk.burning = true;
+          trk.cutLite = null; trk.lit = [];
           const st = snapState(D, b, i, snap, ctx, { mass: true });
           trk.seg = {
             id: D.segs.length + 1, bodyIdx: i, bodyId: b.id, role: trk.role,
@@ -335,15 +361,16 @@ const GuideDebrief = (function () {
       }
       if (trk.burning && trk.seg) {
         const sg = trk.seg;
+        const steady = _steady(b, trk);
         if (dt > 0) {
           const M = Math.max(1, (sg.M0 || (_num(b.dryMass) + fuelNow)) - (sg.fuel0 - fuelNow));
           const dv = eng.thrust / M * dt;
           sg.dvThrust += dv; trk.cum.dvThrust += dv;
           sg.burnS += dt; trk.cum.burnT += dt;
           sg.thrustSum += eng.thrust * dt;
-          if (eng.FmaxOn > 0 && eng.mdot > BURN_MDOT_KGS && eng.frac > 0.02) {
+          if (steady && eng.FmaxOn > 0 && eng.mdot > BURN_MDOT_KGS) {
             const f = eng.frac;
-            if (f >= 0.2) sg.fracMin = sg.fracMin == null ? f : Math.min(sg.fracMin, f);          // below 20 % = spool-up/-down ramp, not a commanded throttle
+            sg.fracMin = sg.fracMin == null ? f : Math.min(sg.fracMin, f);
             sg.fracMax = Math.max(sg.fracMax, f); sg.fracSum += f * dt; sg.fracT += dt;
           }
         }
@@ -354,8 +381,9 @@ const GuideDebrief = (function () {
         const g = Math.max(aProper, eng.thrust / Mnow) / G0;       // sensed acceleration, cross-checked against thrust / mass
         if (g > sg.gPeak) { sg.gPeak = g; sg.gPeakT = T; sg.gPeakThr = eng.FmaxOn > 0 ? eng.frac : null; sg.gPeakM = Mnow; }
         if (eng.nOn > sg.nOnMax) sg.nOnMax = eng.nOn;
-        // last tick that was NOT the shutdown ramp: what the engine was really doing when guidance cut it
-        if (eng.FmaxOn > 0 && eng.frac >= 0.2 && eng.mdot > BURN_MDOT_KGS) {
+        // last tick with a live throttle command: what the engine was really doing when it was cut. The first tick
+        // with zero commanded flow already belongs to the spool-down.
+        if (eng.FmaxOn > 0 && eng.tgt > 0.001 && eng.mdot > BURN_MDOT_KGS) {
           const L = trk.cutLite || (trk.cutLite = {});
           L.t = T; L.thrust = eng.thrust; L.throttle = eng.frac; L.mdot = eng.mdot; L.nOn = eng.nOn; L.g = g; L.mass = Mnow; L.fuel = fuelNow;
           L.vr = (_num(b.vx) * _num(b.rx) + _num(b.vy) * _num(b.ry)) / (Math.hypot(b.rx, b.ry) || 1); L.altMSL = altMSL;
@@ -368,19 +396,22 @@ const GuideDebrief = (function () {
             if (trk.cutLite && trk.cutLite.t != null) {
               const L = trk.cutLite;
               sg.cut = { t: _round(L.t, 3), tPlus: D.liftoffT == null ? null : _round(L.t - D.liftoffT, 3), thrust: _round(L.thrust, 0), throttle: _round(L.throttle, 4), mdot: _round(L.mdot, 2), enginesOn: L.nOn,
-                g: _round(L.g, 3), mass: _round(L.mass, 1), fuel: _round(L.fuel, 1), vr: _round(L.vr, 3), altMSL: _round(L.altMSL, 1), spoolDownS: _round(trk.belowT - L.t, 3) };
+                g: _round(L.g, 3), mass: _round(L.mass, 2), fuel: _round(L.fuel, 2), vr: _round(L.vr, 4), altMSL: _round(L.altMSL, 3), spoolDownS: _round(trk.belowT - L.t, 3) };
             }
             trk.cutLite = null;
             // the 0.4 s confirmation hold after shutdown is not burn time
             const holdTail = Math.min(sg.burnS, Math.max(0, T - trk.belowT)); sg.burnS -= holdTail; trk.cum.burnT -= holdTail;
             sg.fuelUsed = sg.fuel0 - (trk.endSnap.fuel != null ? trk.endSnap.fuel : fuelNow);
-            sg.dvThrust = _round(sg.dvThrust, 3);
+            sg.dvThrust = _round(sg.dvThrust, 4);
+            sg.tStart = _round(sg.tStart, 3); sg.tEnd = _round(sg.tEnd, 3); sg.fuel0 = _round(sg.fuel0, 2); sg.M0 = _round(sg.M0, 2);
+            sg.fuelUsed = _round(sg.fuelUsed, 2); sg.thrustPeak = _round(sg.thrustPeak, 0);
             sg.thrustMean = sg.burnS > 0 ? _round(sg.thrustSum / sg.burnS, 0) : 0;
             sg.fracMean = sg.fracT > 0 ? _round(sg.fracSum / sg.fracT, 4) : null;
             sg.fracMin = _round(sg.fracMin, 4); sg.fracMax = _round(sg.fracMax, 4);
-            sg.qPeak = _round(sg.qPeak / 1000, 3); sg.gPeak = _round(sg.gPeak, 3); if (sg.gPeakT != null) { sg.gPeakT = _round(sg.gPeakT, 3); sg.gPeakThr = _round(sg.gPeakThr, 4); sg.gPeakM = _round(sg.gPeakM, 1); }
+            sg.qPeak = _round(sg.qPeak / 1000, 3); sg.gPeak = _round(sg.gPeak, 3); if (sg.gPeakT != null) { sg.gPeakT = _round(sg.gPeakT, 3); sg.gPeakThr = _round(sg.gPeakThr, 4); sg.gPeakM = _round(sg.gPeakM, 2); }
             sg.burnS = _round(sg.burnS, 3);
             delete sg.thrustSum; delete sg.fracSum; delete sg.fracT;
+            if (/LANDING/i.test(String(sg.phase))) trk.tailUntil = trk.belowT + LAND_TAIL_S;
             trk.burning = false; trk.seg = null; trk.belowT = null; trk.endSnap = null;
             D.rev++;
           }
@@ -400,7 +431,7 @@ const GuideDebrief = (function () {
           const m = { name: 'PAYLOAD_SEPARATED', t: _round(T, 3), bodyIdx: i, bodyId: b.id, role: 'payload', state: snapState(D, b, i, snap, ctx, { mass: true }) };
           if (sb && sb !== b) {
             m.stageAfter = snapState(D, sb, sIdx, snap, ctx, { mass: true });
-            m.sepSpeed = _round(Math.hypot(_num(b.vx) - _num(sb.vx), _num(b.vy) - _num(sb.vy)), 3);   // payload velocity relative to the stage
+            m.sepSpeed = _round(Math.hypot(_num(b.vx) - _num(sb.vx), _num(b.vy) - _num(sb.vy)), 4);   // payload velocity relative to the stage
           }
           if (req) m.requestT = req.t;
           D.marks.push(m); D.rev++;
@@ -416,9 +447,9 @@ const GuideDebrief = (function () {
           bodyIdx: i, bodyId: b.id, role: trk.role,
           result: b.crashed ? 'crashed' : 'landed', settled: !!b.settled,
           pre: trk.prev ? {
-            t: _round(trk.prev.t, 3), altMSL: _round(trk.prev.alt, 2),
-            vVert: _round(trk.prev.vr, 3), vHoriz: _round(trk.prev.vtEf, 3), vEf: _round(trk.prev.vEf, 3),
-            tilt: _round(trk.prev.tilt, 3), omega: _round(trk.prev.omega, 4), g: _round(trk.prev.g, 3),
+            t: _round(trk.prev.t, 3), altMSL: _round(trk.prev.alt, 3),
+            vVert: _round(trk.prev.vr, 4), vHoriz: _round(trk.prev.vtEf, 4), vEf: _round(trk.prev.vEf, 4),
+            tilt: _round(trk.prev.tilt, 4), omega: _round(trk.prev.omega, 5), g: _round(trk.prev.g, 3),
             legs: trk.prev.legs == null ? null : _round(trk.prev.legs, 3),
           } : null,
           post,
@@ -428,19 +459,28 @@ const GuideDebrief = (function () {
           if (pad && Number.isFinite(pad.angleEf)) {
             const Rs = _num(env.EARTH_RADIUS, 6371000) + _num(env.LAUNCH_SITE_ALTITUDE);
             const phiEf = Math.atan2(b.rx, b.ry) - _num(env.EARTH_OMEGA) * T;
-            c.pad = { id: pad.id || null, name: pad.name || null, heightM: _num(pad.heightM), offsetM: _round(Rs * _wrapPi(phiEf - pad.angleEf), 2) };
+            c.pad = { id: pad.id || null, name: pad.name || null, heightM: _num(pad.heightM), offsetM: _round(Rs * _wrapPi(phiEf - pad.angleEf), 3) };
           }
         } catch (e) { /* pad lookup is optional */ }
         D.contacts.push(c); D.rev++;
       }
-      if (!trk.touched) {
-        trk.prev = kinLite(b, T, env, trk.prev);
-        if (!(T < (trk.sNext || 0))) {
+      // ---- time series for the charts ----------------------------------------
+      // Normally stops at first contact. The landing burn is the exception: it is sampled every LAND_ROW_DT
+      // through touchdown and the whole spool-down, until thrust and mass flow are zero (+ LAND_TAIL_S).
+      const landingBurn = !!(trk.burning && trk.seg && /LANDING/i.test(String(trk.seg.phase))) || T <= (trk.tailUntil || 0);
+      if (!trk.touched) trk.prev = kinLite(b, T, env, trk.prev);      // stays frozen at contact: it is the "pre-contact" record
+      if (!trk.touched || landingBurn) {
+        const k = trk.touched ? (trk.post = kinLite(b, T, env, trk.post)) : trk.prev;
+        if (landingBurn || !(T < (trk.sNext || 0))) {
           const Rs = _num(env.EARTH_RADIUS, 6371000) + _num(env.LAUNCH_SITE_ALTITUDE), ph0 = _num(env.LAUNCH_SITE_ANGLE_0);
           const S = D.series[i] || (D.series[i] = { dt: 2, rows: [] });
-          S.rows.push([_round(T, 2), _round(trk.prev.alt, 0), _round(trk.prev.vEf, 1), _round(Rs * _wrapPi(trk.prev.phi - ph0) / 1000, 2), _round(eng.FmaxOn > 0 ? eng.frac : 0, 2), _round(trk.prev.vr, 1)]);
-          trk.sNext = T + ((trk.prev.alt < 8000 && trk.prev.vr < 0) ? Math.min(0.5, S.dt) : (eng.FmaxOn > 0 ? Math.min(1, S.dt) : S.dt));   // dense during burns and the final descent
-          if (S.rows.length > 2400) { S.rows = S.rows.filter((_, k) => k % 2 === 0); S.dt *= 2; }
+          const last = S.rows.length ? S.rows[S.rows.length - 1][0] : -Infinity;
+          if (!landingBurn || T - last >= LAND_ROW_DT - 1e-6) {
+            // [t s, alt m, speed m/s, downrange km, throttle 0..1, vertical speed m/s, thrust N, mass flow kg/s]
+            S.rows.push([_round(T, 3), _round(k.alt, 3), _round(k.vEf, 4), _round(Rs * _wrapPi(k.phi - ph0) / 1000, 3), _round(eng.FmaxOn > 0 ? eng.frac : 0, 4), _round(k.vr, 4), _round(eng.thrust, 0), _round(eng.mdot, 2)]);
+            trk.sNext = T + ((k.alt < 8000 && k.vr < 0) ? Math.min(0.5, S.dt) : (eng.FmaxOn > 0 ? Math.min(1, S.dt) : S.dt));   // dense during burns and the final descent
+            if (S.rows.length > SERIES_CAP) { S.rows = S.rows.filter((_, n) => n % 2 === 0); S.dt *= 2; }
+          }
         }
       }
     }

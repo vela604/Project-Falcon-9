@@ -32,13 +32,27 @@
   const sgn = (x, d, u) => (has(x) ? (x > 0 ? '+' : x < 0 ? '−' : '') + num(Math.abs(x), d, u) : '—');
   function fmtT(s) {
     if (!has(s)) return '—';
-    const neg = s < 0; s = Math.abs(s);
-    const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s - h * 3600 - m * 60;
-    return 'T' + (neg ? '−' : '+') + (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + (sec < 10 ? '0' : '') + sec.toFixed(1);
+    const neg = s < 0; let ms = Math.round(Math.abs(s) * 1000);       // round first, so 59.9999 s never prints as "0:60.000"
+    const h = Math.floor(ms / 3600000); ms -= h * 3600000;
+    const m = Math.floor(ms / 60000), sec = (ms - m * 60000) / 1000;
+    return 'T' + (neg ? '−' : '+') + (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + (sec < 10 ? '0' : '') + sec.toFixed(3);
   }
-  const dur = (s) => (has(s) ? (s >= 120 ? Math.floor(s / 60) + ' min ' + Math.round(s % 60) + ' s' : s.toFixed(1) + ' s') : '—');
+  function durD(s, d) {
+    if (!has(s)) return '—';
+    if (s < 120) return s.toFixed(d) + ' s';
+    const k = Math.pow(10, d), n = Math.round(s * k);
+    return Math.floor(n / (60 * k)) + ' min ' + ((n % (60 * k)) / k).toFixed(d) + ' s';
+  }
+  const dur = (s) => durD(s, 3);            // intervals between events
+  const bdur = (s) => durD(s, 2);           // engine burn times
   const tOf = (st) => (st ? (has(st.tPlus) ? st.tPlus : st.t) : null);
-  const altTxt = (m) => (has(m) ? (Math.abs(m) >= 10000 ? num(m / 1000, 1, 'km') : num(m, 0, 'm')) : '—');
+  const altTxt = (m) => (has(m) ? (Math.abs(m) >= 10000 ? num(m / 1000, 3, 'km') : num(m, 0, 'm')) : '—');
+  // eccentricity: 5 decimals down to 0.01, scientific below it (near-circular orbits live at 1e-4 ... 1e-9)
+  const eTxt = (e) => (!has(e) ? '—' : e === 0 ? '0' : e >= 0.01 ? num(e, 5) : e.toExponential(3));
+  // apogee / perigee decimals (km): 6 (mm) once the orbit is circular enough that 3 cannot tell them apart
+  const apD = (o) => (o && has(o.e) && o.e < 1e-5 ? 6 : 3);
+  const orbTxt = (o) => num(o.hp, apD(o)) + ' × ' + num(o.ha, apD(o)) + ' km';
+  const perTxt = (p) => (has(p) ? num(p, 3, 's') + ' · ' + num(p / 60, 3, 'min') : '—');
   function lifeTxt(r) {
     if (!r) return '—';
     if (!r.reentered) return '> ' + num(r.years, 0, 'years');
@@ -92,24 +106,24 @@
     const rows = [
       ['Time', (s) => fmtT(tOf(s))],
       ['Altitude (MSL)', (s) => altTxt(s.alt)],
-      ['Altitude above pad', (s) => (has(s.altAGL) && s.altAGL < 20000 ? num(s.altAGL, 1, 'm') : null)],
-      ['Downrange (Earth-fixed)', (s) => num(s.downrangeKm, 1, 'km')],
-      ['Speed · Earth-fixed', (s) => num(s.vEf, 1, 'm/s')],
-      ['Speed · inertial', (s) => num(s.vI, 1, 'm/s')],
-      ['Vertical speed', (s) => sgn(s.vr, 1, 'm/s')],
-      ['Horizontal speed (E)', (s) => sgn(s.vtEf, 1, 'm/s')],
-      ['Flight-path angle', (s) => sgn(s.gamma, 2, '°')],
-      ['Tilt from vertical', (s) => sgn(s.tilt, 2, '°')],
-      ['Rotation rate', (s) => sgn(s.omega, 3, '°/s')],
-      ['Mass', (s) => num(s.mass, 0, 'kg')],
-      ['Propellant', (s) => num(s.fuel, 0, 'kg')],
-      ['Throttle (running engines)', (s) => (s.enginesOn ? num(s.throttle * 100, 0, '%') + ' · ' + s.enginesOn + '/' + s.enginesTotal : 'off')],
-      ['Dynamic pressure', (s) => (has(s.q) && s.q > 0.05 ? num(s.q, 2, 'kPa') : null)],
-      ['Proper acceleration', (s) => (has(s.g) && s.g > 0.005 ? num(s.g, 2, 'g') : null)],
-      ['Apogee altitude', (s) => (hi && s.orbit && has(s.orbit.ha) ? num(s.orbit.ha, 1, 'km') : null)],
-      ['Perigee altitude', (s) => (hi && s.orbit && has(s.orbit.hp) ? num(s.orbit.hp, 1, 'km') : null)],
-      ['Eccentricity', (s) => (hi && s.orbit && has(s.orbit.e) ? num(s.orbit.e, 5) : null)],
-      ['Orbital period', (s) => (hi && s.orbit && has(s.orbit.period) ? num(s.orbit.period / 60, 2, 'min') : null)],
+      ['Altitude above pad', (s) => (has(s.altAGL) && s.altAGL < 20000 ? num(s.altAGL, 3, 'm') : null)],
+      ['Downrange (Earth-fixed)', (s) => num(s.downrangeKm, 3, 'km')],
+      ['Speed · Earth-fixed', (s) => num(s.vEf, 3, 'm/s')],
+      ['Speed · inertial', (s) => num(s.vI, 3, 'm/s')],
+      ['Vertical speed', (s) => sgn(s.vr, 3, 'm/s')],
+      ['Horizontal speed (E)', (s) => sgn(s.vtEf, 3, 'm/s')],
+      ['Flight-path angle', (s) => sgn(s.gamma, 4, '°')],
+      ['Tilt from vertical', (s) => sgn(s.tilt, 3, '°')],
+      ['Rotation rate', (s) => sgn(s.omega, 4, '°/s')],
+      ['Mass', (s) => num(s.mass, 1, 'kg')],
+      ['Propellant', (s) => num(s.fuel, 1, 'kg')],
+      ['Throttle (running engines)', (s) => (s.enginesOn ? num(s.throttle * 100, 1, '%') + ' · ' + s.enginesOn + '/' + s.enginesTotal : 'off')],
+      ['Dynamic pressure', (s) => (has(s.q) && s.q > 0.05 ? num(s.q, 3, 'kPa') : null)],
+      ['Proper acceleration', (s) => (has(s.g) && s.g > 0.005 ? num(s.g, 3, 'g') : null)],
+      ['Apogee altitude', (s) => (hi && s.orbit && has(s.orbit.ha) ? num(s.orbit.ha, apD(s.orbit), 'km') : null)],
+      ['Perigee altitude', (s) => (hi && s.orbit && has(s.orbit.hp) ? num(s.orbit.hp, apD(s.orbit), 'km') : null)],
+      ['Eccentricity', (s) => (hi && s.orbit && has(s.orbit.e) ? eTxt(s.orbit.e) : null)],
+      ['Orbital period', (s) => (hi && s.orbit && has(s.orbit.period) ? perTxt(s.orbit.period) : null)],
     ];
     let out = '<div class="dbx-st" style="--n:' + cols.length + '"><div class="h"></div>' + cols.map((c) => '<div class="h">' + esc(c.label) + '</div>').join('');
     for (const [label, f] of rows) {
@@ -154,7 +168,10 @@
     }
     for (const v of niceTicks(y0, y1, 4)) g += '<line class="grid" x1="' + L + '" x2="' + (L + iw) + '" y1="' + sy(v).toFixed(1) + '" y2="' + sy(v).toFixed(1) + '"/><text class="ax" x="' + (L - 5) + '" y="' + (sy(v) + 3).toFixed(1) + '" text-anchor="end">' + tickTxt(v) + '</text>';
     if (has(z0)) for (const v of niceTicks(z0, z1, 4)) g += '<text class="ax a2" x="' + (L + iw + 5) + '" y="' + (sz(v) + 3).toFixed(1) + '">' + tickTxt(v) + '</text>';
-    for (const v of niceTicks(x0, x1, Math.max(3, Math.floor(iw / 90)))) g += '<line class="grid v" x1="' + sx(v).toFixed(1) + '" x2="' + sx(v).toFixed(1) + '" y1="' + T + '" y2="' + (T + ih) + '"/><text class="ax" x="' + sx(v).toFixed(1) + '" y="' + (H - 17) + '" text-anchor="middle">' + tickTxt(v) + '</text>';
+    // short windows (spool-down close-up) need decimals on the time axis, or neighbouring ticks print the same number
+    const xt = niceTicks(x0, x1, Math.max(3, Math.floor(iw / 90))), xStep = xt.length > 1 ? xt[1] - xt[0] : 1;
+    const xTxt = (v) => (xStep < 1 ? v.toFixed(xStep < 0.1 ? 2 : 1) : tickTxt(v));
+    for (const v of xt) g += '<line class="grid v" x1="' + sx(v).toFixed(1) + '" x2="' + sx(v).toFixed(1) + '" y1="' + T + '" y2="' + (T + ih) + '"/><text class="ax" x="' + sx(v).toFixed(1) + '" y="' + (H - 17) + '" text-anchor="middle">' + xTxt(v) + '</text>';
     for (const s of o.series) {
       const f = s.axis === 2 ? sz : sy, pts = s.pts.filter((p) => has(p[0]) && has(p[1]));
       if (pts.length < 2) continue;
@@ -167,7 +184,8 @@
       if (m.x < x0 || m.x > x1) continue;
       const X = sx(m.x);
       g += '<line class="mk" x1="' + X.toFixed(1) + '" x2="' + X.toFixed(1) + '" y1="' + T + '" y2="' + (T + ih) + '"/>';
-      if (X - lastX > 13) { g += '<text class="mkt" transform="translate(' + (X + 3).toFixed(1) + ' ' + (T + 4) + ') rotate(90)">' + esc(m.label) + '</text>'; lastX = X; }
+      const low = X - lastX <= 13;
+      if (!low || m.keep) { g += '<text class="mkt" transform="translate(' + (X + 3).toFixed(1) + ' ' + (low ? T + Math.round(ih * 0.5) : T + 4) + ') rotate(90)">' + esc(m.label) + '</text>'; if (!low) lastX = X; }
     }
     const leg = o.series.filter((s) => s.label).map((s, i) => '<span class="lg ' + (s.cls || 's1') + '">' + esc(s.label) + '</span>').join('');
     return '<div class="dbx-chart"><div class="cap"><b>' + esc(o.title || '') + '</b>' + leg + '</div><svg viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="xMidYMid meet"><rect class="plot" x="' + L + '" y="' + T + '" width="' + iw + '" height="' + ih + '"/>' + g +
@@ -214,8 +232,8 @@
       }
       for (const r of runs) g += '<path class="ln ' + cls[n % 3] + '"' + (r.under ? ' stroke-dasharray="4 3" opacity="0.8"' : '') + ' d="' + r.d + '"/>';
       if (n === 0) {
-        g += '<circle class="pt" cx="' + (cx + rv(ob.hp)).toFixed(1) + '" cy="' + cy + '" r="3.5"/><text class="ax" x="' + (cx + rv(ob.hp) - 8).toFixed(1) + '" y="' + (cy - 8) + '" text-anchor="end">Pe ' + num(ob.hp, 0) + '</text>' +
-          '<circle class="pt" cx="' + (cx - rv(ob.ha)).toFixed(1) + '" cy="' + cy + '" r="3.5"/><text class="ax" x="' + (cx - rv(ob.ha) + 8).toFixed(1) + '" y="' + (cy - 8) + '">Ap ' + num(ob.ha, 0) + '</text>';
+        g += '<circle class="pt" cx="' + (cx + rv(ob.hp)).toFixed(1) + '" cy="' + cy + '" r="3.5"/><text class="ax" x="' + (cx + rv(ob.hp) - 8).toFixed(1) + '" y="' + (cy - 8) + '" text-anchor="end">Pe ' + num(ob.hp, apD(ob)) + '</text>' +
+          '<circle class="pt" cx="' + (cx - rv(ob.ha)).toFixed(1) + '" cy="' + cy + '" r="3.5"/><text class="ax" x="' + (cx - rv(ob.ha) + 8).toFixed(1) + '" y="' + (cy - 8) + '">Ap ' + num(ob.ha, apD(ob)) + '</text>';
       }
     });
     const leg = orbs.map((o, n) => o.label ? '<span class="lg ' + cls[n % 3] + '">' + esc(o.label) + '</span>' : '').join('') + (targets ? '<span class="lg tg">target ' + num(targets.periKm, 0) + (targets.apoKm !== targets.periKm ? '–' + num(targets.apoKm, 0) : '') + ' km</span>' : '');
@@ -265,18 +283,18 @@
   function burnCard(sg, title) {
     const st = sg.start, en = sg.end;
     let body = tiles([
-      tile('Duration', dur(sg.open ? null : sg.burnS)),
-      tile('Engine Δv', num(sg.dvThrust, 1, 'm/s'), 'rocket equation, from thrust and mass'),
-      tile('Propellant used', num(sg.fuelUsed, 0, 'kg')),
-      tile('Throttle', has(sg.fracMean) ? num(sg.fracMean * 100, 0, '%') : '—', has(sg.fracMin) ? 'min ' + num(sg.fracMin * 100, 0) + ' · max ' + num(sg.fracMax * 100, 0) + ' %' : (has(sg.fracMax) ? 'max ' + num(sg.fracMax * 100, 0) + ' %' : '')),
-      tile('Peak thrust', num(sg.thrustPeak / 1000, 0, 'kN'), sg.nOnMax ? sg.nOnMax + ' engine' + (sg.nOnMax > 1 ? 's' : '') : ''),
-      sg.gPeak > 0.01 || sg.qPeak > 0.05 ? tile('Peak load in burn', num(sg.gPeak, 2, 'g'), sg.qPeak > 0.05 ? 'Q ' + num(sg.qPeak, 1, 'kPa') : '') : '',
+      tile('Duration', bdur(sg.open ? null : sg.burnS)),
+      tile('Engine Δv', num(sg.dvThrust, 3, 'm/s'), 'rocket equation, from thrust and mass'),
+      tile('Propellant used', num(sg.fuelUsed, 1, 'kg')),
+      tile('Throttle', has(sg.fracMean) ? num(sg.fracMean * 100, 1, '%') : '—', has(sg.fracMin) ? 'min ' + num(sg.fracMin * 100, 1) + ' · max ' + num(sg.fracMax * 100, 1) + ' %' : (has(sg.fracMax) ? 'max ' + num(sg.fracMax * 100, 1) + ' %' : '')),
+      tile('Peak thrust', num(sg.thrustPeak / 1000, 1, 'kN'), sg.nOnMax ? sg.nOnMax + ' engine' + (sg.nOnMax > 1 ? 's' : '') : ''),
+      sg.gPeak > 0.01 || sg.qPeak > 0.05 ? tile('Peak load in burn', num(sg.gPeak, 3, 'g'), sg.qPeak > 0.05 ? 'Q ' + num(sg.qPeak, 3, 'kPa') : '') : '',
     ]);
     const cu = sg.cut;
     if (cu) body += tiles([
-      tile('At cutoff', num(cu.throttle * 100, 0, '%') + ' · ' + num(cu.thrust / 1000, 0, 'kN'), 'last commanded-throttle tick ' + fmtT(has(cu.tPlus) ? cu.tPlus : cu.t) + ' · spool-down ' + dur(cu.spoolDownS)),
-      tile('Load at cutoff', num(cu.g, 2, 'g'), 'mass ' + num(cu.mass, 0, 'kg') + ' · vertical speed ' + sgn(cu.vr, 2, 'm/s')),
-      has(sg.gPeakT) ? tile('Peak load at', fmtT(sg.gPeakT - liftT()), num(sg.gPeak, 2, 'g') + (has(sg.gPeakThr) ? ' · throttle ' + num(sg.gPeakThr * 100, 0, '%') : '') + ' · mass ' + num(sg.gPeakM, 0, 'kg')) : '',
+      tile('At cutoff', num(cu.throttle * 100, 1, '%') + ' · ' + num(cu.thrust / 1000, 1, 'kN'), 'last tick before the engine-off command ' + fmtT(has(cu.tPlus) ? cu.tPlus : cu.t) + ' · spool-down ' + bdur(cu.spoolDownS)),
+      tile('Load at cutoff', num(cu.g, 3, 'g'), 'mass ' + num(cu.mass, 1, 'kg') + ' · vertical speed ' + sgn(cu.vr, 3, 'm/s')),
+      has(sg.gPeakT) ? tile('Peak load at', fmtT(sg.gPeakT - liftT()), num(sg.gPeak, 3, 'g') + (has(sg.gPeakThr) ? ' · throttle ' + num(sg.gPeakThr * 100, 1, '%') : '') + ' · mass ' + num(sg.gPeakM, 1, 'kg')) : '',
     ]);
     body += stateTable([{ label: 'Ignition (spool-up begins)', st }, { label: 'Full shutdown', st: en }]);
     return card(title, body, sg.open ? badge('in progress') : fmtT(tOf(st)) + ' → ' + fmtT(tOf(en)));
@@ -292,16 +310,16 @@
       const fair = marks('FAIRING_SPLASHDOWN');
       let o = tiles([
         tile('Mission time', fmtT(has(t) ? t - lo : null), esc(((DB.meta && DB.meta.guide) || '') + '')),
-        tile('Booster', bC ? esc(bC.result === 'crashed' ? 'Crashed' : 'Landed') : 'In flight', bC && bC.pad ? sgn(bC.pad.offsetM, 1, 'm') + ' from pad centre' : ''),
+        tile('Booster', bC ? esc(bC.result === 'crashed' ? 'Crashed' : 'Landed') : 'In flight', bC && bC.pad ? sgn(bC.pad.offsetM, 3, 'm') + ' from pad centre' : ''),
         tile('Fairing', fair.length ? fair.length + ' splashdown' + (fair.length > 1 ? 's' : '') : 'In flight'),
-        tile('Payload orbit', paySep && paySep.state.orbit ? num(paySep.state.orbit.hp, 1) + ' × ' + num(paySep.state.orbit.ha, 1) + ' km' : '—', paySep ? 'e = ' + num(paySep.state.orbit.e, 5) + ' · final, after separation' : 'awaiting payload separation'),
-        meco ? tile('MECO', fmtT(tOf(meco.state)), altTxt(meco.state.alt) + ' · ' + num(meco.state.vEf, 0, 'm/s')) : '',
+        tile('Payload orbit', paySep && paySep.state.orbit ? orbTxt(paySep.state.orbit) : '—', paySep ? 'e = ' + eTxt(paySep.state.orbit.e) + ' · final, after separation' : 'awaiting payload separation'),
+        meco ? tile('MECO', fmtT(tOf(meco.state)), altTxt(meco.state.alt) + ' · ' + num(meco.state.vEf, 3, 'm/s')) : '',
         tile('Fast-forward', ffUsed ? 'used' : 'not used'),
       ]);
       o += gantt();
       const ev = DB.marks.slice().sort((a, b) => a.t - b.t);
       o += card('Event log', '<div class="dbx-st ev" style="--n:3"><div class="h">Event</div><div class="h">Time</div><div class="h">Body</div><div class="h">Alt · speed (Earth-fixed)</div>' +
-        ev.map((m) => '<div class="k">' + esc(m.name.replace(/_/g, ' ').toLowerCase()) + '</div><div class="v">' + fmtT(tOf(m.state)) + '</div><div class="v">' + esc(m.role) + '</div><div class="v">' + altTxt(m.state.alt) + ' · ' + num(m.state.vEf, 0, 'm/s') + '</div>').join('') + '</div>', ev.length + ' events');
+        ev.map((m) => '<div class="k">' + esc(m.name.replace(/_/g, ' ').toLowerCase()) + '</div><div class="v">' + fmtT(tOf(m.state)) + '</div><div class="v">' + esc(m.role) + '</div><div class="v">' + altTxt(m.state.alt) + ' · ' + num(m.state.vEf, 3, 'm/s') + '</div>').join('') + '</div>', ev.length + ' events');
       // propellant / Δv per phase
       const rows = [];
       for (const tr of ['main', 'rtls']) for (const a of DB.bounds.filter((b) => b.track === tr && b.kind === 'start')) {
@@ -313,7 +331,7 @@
       }
       rows.sort((a, b) => a.t0 - b.t0);
       if (rows.length) o += card('Propellant and Δv by phase', '<div class="dbx-st" style="--n:4"><div class="h">Phase</div><div class="h">Length</div><div class="h">Propellant</div><div class="h">Engine Δv</div><div class="h">RCS Δv</div>' +
-        rows.map((r) => '<div class="k">' + esc(r.ph.replace(/_/g, ' ').toLowerCase()) + '<small>' + (r.tr === 'rtls' ? 'booster' : 'stack/stage') + '</small></div><div class="v">' + dur(r.len) + '</div><div class="v">' + num(r.f, 0, 'kg') + '</div><div class="v">' + num(r.dv, 0, 'm/s') + '</div><div class="v">' + num(r.rc, 2, 'm/s') + '</div>').join('') + '</div>', 'difference of running counters');
+        rows.map((r) => '<div class="k">' + esc(r.ph.replace(/_/g, ' ').toLowerCase()) + '<small>' + (r.tr === 'rtls' ? 'booster' : 'stack/stage') + '</small></div><div class="v">' + dur(r.len) + '</div><div class="v">' + num(r.f, 1, 'kg') + '</div><div class="v">' + num(r.dv, 3, 'm/s') + '</div><div class="v">' + num(r.rc, 3, 'm/s') + '</div>').join('') + '</div>', 'difference of running counters');
       const w = DB.meta && DB.meta.wind, tg = DB.meta && DB.meta.targets, pl = DB.meta && DB.meta.payload;
       o += card('Run conditions', kvs([
         kv('Guide', esc((DB.meta && DB.meta.guide) || '—')),
@@ -335,12 +353,12 @@
       const maxq = mark1('MAX_Q'), lo = liftT(), sepSt = sep.find((m) => m.role === 'stage') || sep[0];
       const flip = bound1('rtls', 'FLIP', 'start');
       let o = tiles([
-        maxq ? tile('Max-Q', num(maxq.peakQ_kPa, 1, 'kPa'), fmtT(maxq.t - lo) + ' · ' + altTxt(maxq.state.alt)) : '',
-        tile('MECO', fmtT(tOf(meco.state)), altTxt(meco.state.alt) + ' · ' + num(meco.state.vEf, 0, 'm/s')),
+        maxq ? tile('Max-Q', num(maxq.peakQ_kPa, 3, 'kPa'), fmtT(maxq.t - lo) + ' · ' + altTxt(maxq.state.alt)) : '',
+        tile('MECO', fmtT(tOf(meco.state)), altTxt(meco.state.alt) + ' · ' + num(meco.state.vEf, 3, 'm/s')),
         tile('Stage separation', fmtT(tOf(sepSt.state)), 'MECO + ' + dur(sepSt.t - meco.t)),
-        asc ? tile('Ascent burn', dur(asc.burnS), 'engine Δv ' + num(asc.dvThrust, 0, 'm/s')) : '',
-        asc ? tile('Peak G', num(asc.gPeak, 2, 'g'), 'propellant used ' + num(asc.fuelUsed / 1000, 1, 't')) : '',
-        tile('Downrange at MECO', num(meco.state.downrangeKm, 1, 'km'), 'γ ' + num(meco.state.gamma, 1, '°')),
+        asc ? tile('Ascent burn', bdur(asc.burnS), 'engine Δv ' + num(asc.dvThrust, 3, 'm/s')) : '',
+        asc ? tile('Peak G', num(asc.gPeak, 3, 'g'), 'propellant used ' + num(asc.fuelUsed, 1, 'kg')) : '',
+        tile('Downrange at MECO', num(meco.state.downrangeKm, 3, 'km'), 'γ ' + num(meco.state.gamma, 4, '°')),
       ]);
       const rows = rowsOf(meco.bodyIdx), tEnd = (sepSt.t || meco.t) + 60;
       const marksA = evMarks([['MAX_Q', 'max-Q'], ['MECO', 'MECO'], ['STAGE_SEPARATION', 'separation', 'stage'], ['FAIRING_DEPLOY', 'fairing'], ['KARMAN_UP', 'Kármán', 'stage']], lo, tEnd);
@@ -363,10 +381,10 @@
       const flip = bound1('rtls', 'FLIP', 'start');
       let o = tiles([
         flip ? tile('Flip', fmtT(tOf(flip.state)), altTxt(flip.state.alt)) : '',
-        bb.length ? tile('Boostback', dur(bb.reduce((a, s) => a + s.burnS, 0)), 'Δv ' + num(bb.reduce((a, s) => a + s.dvThrust, 0), 0, 'm/s')) : '',
+        bb.length ? tile('Boostback', bdur(bb.reduce((a, s) => a + s.burnS, 0)), 'Δv ' + num(bb.reduce((a, s) => a + s.dvThrust, 0), 3, 'm/s')) : '',
         ap ? tile('Booster apogee', altTxt(ap.state.alt), fmtT(tOf(ap.state))) : '',
-        en.length ? tile('Entry burn', dur(en.reduce((a, s) => a + s.burnS, 0)), 'Δv ' + num(en.reduce((a, s) => a + s.dvThrust, 0), 0, 'm/s') + ' · ' + altTxt(en[0].start.alt) + ' → ' + altTxt(en[en.length - 1].end.alt)) : '',
-        en.length ? tile('Entry burn start', fmtT(tOf(en[0].start)), num(en[0].start.vEf, 0, 'm/s') + ' · γ ' + num(en[0].start.gamma, 0, '°')) : '',
+        en.length ? tile('Entry burn', bdur(en.reduce((a, s) => a + s.burnS, 0)), 'Δv ' + num(en.reduce((a, s) => a + s.dvThrust, 0), 3, 'm/s') + ' · ' + altTxt(en[0].start.alt) + ' → ' + altTxt(en[en.length - 1].end.alt)) : '',
+        en.length ? tile('Entry burn start', fmtT(tOf(en[0].start)), num(en[0].start.vEf, 3, 'm/s') + ' · γ ' + num(en[0].start.gamma, 4, '°')) : '',
         gf ? tile('Grid fins', fmtT(tOf(gf.state)), altTxt(gf.state.alt)) : '',
       ]);
       // path: ascent of the stack (before separation) + the booster's own series
@@ -391,33 +409,40 @@
   function secLanding() {
     const c = contacts('booster')[0];
     if (!c) return null;
+    // after touchdown the engine is still spooling down: wait for engine-off so the sheet is complete
+    if (c.result !== 'crashed' && segsOf('landing').some((s) => s.open)) return null;
     return { id: 'landing', icon: '⤓', title: 'Booster · Landing', html() {
       const lb = segsOf('landing').filter((s) => !s.open), legs = mark1('LEGS_DEPLOY'), p = c.pre, po = c.post, bi = c.bodyIdx;
       const crashed = c.result === 'crashed';
       let o = tiles([
         tile('Result', crashed ? 'Crashed' : (c.settled ? 'Landed · settled' : 'Landed'), 'contact at ' + fmtT(c.tPlus != null ? c.tPlus : c.t), crashed ? 'bad' : 'good'),
-        p ? tile('Vertical speed', sgn(p.vVert, 2, 'm/s'), 'last tick before contact') : '',
-        p ? tile('Horizontal speed', sgn(p.vHoriz, 2, 'm/s'), 'Earth-fixed') : '',
-        p ? tile('Tilt', sgn(p.tilt, 2, '°'), 'rate ' + sgn(p.omega, 3, '°/s')) : '',
-        c.pad ? tile('Pad offset', sgn(c.pad.offsetM, 2, 'm'), esc(c.pad.name || c.pad.id || 'pad') + ' · east +') : '',
-        tile('Propellant left', num(po.fuel, 0, 'kg'), 'mass ' + num(po.mass, 0, 'kg')),
+        p ? tile('Vertical speed', sgn(p.vVert, 3, 'm/s'), 'last tick before contact') : '',
+        p ? tile('Horizontal speed', sgn(p.vHoriz, 3, 'm/s'), 'Earth-fixed') : '',
+        p ? tile('Tilt', sgn(p.tilt, 3, '°'), 'rate ' + sgn(p.omega, 4, '°/s')) : '',
+        c.pad ? tile('Pad offset', sgn(c.pad.offsetM, 3, 'm'), esc(c.pad.name || c.pad.id || 'pad') + ' · east +') : '',
+        tile('Propellant left', num(po.fuel, 1, 'kg'), 'mass ' + num(po.mass, 1, 'kg')),
       ]);
       const rows = rowsOf(bi), tc = c.t, t0 = tc - 75;
+      const off = lb.length ? lb[lb.length - 1].tEnd : null;             // thrust and mass flow reached zero
+      const t1 = Math.max(tc + 2, has(off) ? off + 0.5 : tc + 2);
       const lbBands = lb.map((s) => ({ x0: s.tStart - T0(), x1: s.tEnd - T0(), label: 'landing burn' }));
+      const endMarks = [{ x: tc - T0(), label: 'touchdown', keep: true }].concat(has(off) ? [{ x: off - T0(), label: 'engine off', keep: true }] : []);
       o += grid2(
-        chart({ title: 'Final descent — altitude and vertical speed', xlab: 'T+ (s)', ylab: 'm', y2lab: 'm/s', series: [{ pts: pts(rows, 0, 0, t0, tc + 2, (r) => r[0] - T0(), (r) => r[1]), cls: 's1', area: true, label: 'altitude' }, { pts: pts(rows, 0, 0, t0, tc + 2, (r) => r[0] - T0(), (r) => r[5]), cls: 's2', axis: 2, label: 'vertical speed' }], bands: lbBands, marks: evMarks([['LANDING_BURN', 'ignition'], ['LEGS_DEPLOY', 'legs']], t0, tc + 2) }),
-        chart({ title: 'Landing burn throttle (running engines)', xlab: 'T+ (s)', ylab: '%', series: [{ pts: pts(rows, 0, 0, t0, tc + 2, (r) => r[0] - T0(), (r) => r[4] * 100), cls: 's3', area: true }], ymin: 0, ymax: 105, bands: lbBands }));
+        chart({ title: 'Final descent — altitude and vertical speed', xlab: 'T+ (s)', ylab: 'm', y2lab: 'm/s', series: [{ pts: pts(rows, 0, 0, t0, t1, (r) => r[0] - T0(), (r) => r[1]), cls: 's1', area: true, label: 'altitude' }, { pts: pts(rows, 0, 0, t0, t1, (r) => r[0] - T0(), (r) => r[5]), cls: 's2', axis: 2, label: 'vertical speed' }], bands: lbBands, marks: evMarks([['LANDING_BURN', 'ignition'], ['LEGS_DEPLOY', 'legs']], t0, t1).concat(endMarks) }),
+        chart({ title: 'Landing burn throttle (running engines)', xlab: 'T+ (s)', ylab: '%', series: [{ pts: pts(rows, 0, 0, t0, t1, (r) => r[0] - T0(), (r) => r[4] * 100), cls: 's3', area: true }], ymin: 0, ymax: 105, bands: lbBands, marks: endMarks }));
+      // close-up of the last moments: on the full chart the spool-down is only a few pixels wide
+      if (has(off)) o += chart({ title: 'Touchdown → engine off — thrust and mass flow', xlab: 'T+ (s)', ylab: 'kN', y2lab: 'kg/s', series: [{ pts: pts(rows, 0, 0, tc - 1, off + 0.5, (r) => r[0] - T0(), (r) => r[6] / 1000), cls: 's3', area: true, label: 'thrust' }, { pts: pts(rows, 0, 0, tc - 1, off + 0.5, (r) => r[0] - T0(), (r) => r[7]), cls: 's2', axis: 2, label: 'mass flow' }], ymin: 0, y2min: 0, marks: endMarks });
       lb.forEach((s) => { o += burnCard(s, 'Landing burn'); });
       const b = po && po.cum;
       o += card('Touchdown detail', kvs([
-        kv('Altitude at last tick', p ? num(p.altMSL, 2, 'm') : '—', 'above sea level'),
+        kv('Altitude at last tick', p ? num(p.altMSL, 3, 'm') : '—', 'above sea level'),
         kv('Pre-contact speed', p ? num(p.vEf, 3, 'm/s') : '—', 'vertical ' + (p ? sgn(p.vVert, 3) : '—') + ' · horizontal ' + (p ? sgn(p.vHoriz, 3) : '—')),
-        p && has(p.legs) ? kv('Legs deployed', num(p.legs * 100, 0, '%')) : '',
-        legs ? kv('Legs deploy', fmtT(tOf(legs.state)), 'altitude ' + num(has(legs.state.altAGL) ? legs.state.altAGL : legs.state.alt, 0, 'm')) : '',
+        p && has(p.legs) ? kv('Legs deployed', num(p.legs * 100, 1, '%')) : '',
+        legs ? kv('Legs deploy', fmtT(tOf(legs.state)), 'altitude ' + num(has(legs.state.altAGL) ? legs.state.altAGL : legs.state.alt, 3, 'm')) : '',
         kv('MECO → contact', dur(c.t - ((mark1('MECO') || {}).t || c.t))),
       ]));
       if (b) o += card('Booster totals, liftoff → touchdown', tiles([
-        tile('Propellant used', num(b.fuelUsed / 1000, 2, 't')), tile('Engine Δv', num(b.dvThrust, 0, 'm/s')), tile('Engine burn time', dur(b.burnT)), tile('RCS Δv (sensed)', num(b.dvRcs, 2, 'm/s'))]));
+        tile('Propellant used', num(b.fuelUsed, 1, 'kg')), tile('Engine Δv', num(b.dvThrust, 3, 'm/s')), tile('Engine burn time', bdur(b.burnT)), tile('RCS Δv (sensed)', num(b.dvRcs, 3, 'm/s'))]));
       return o;
     } };
   }
@@ -432,13 +457,13 @@
         return { label: 'Half ' + esc(s.side != null ? s.side : s.bodyIdx), s, cd, ct: contacts('fairing').find((c) => c.bodyIdx === s.bodyIdx) };
       });
       let o = tiles([
-        dep ? tile('Deploy', fmtT(tOf(dep.state)), altTxt(dep.state.alt) + ' · ' + num(dep.state.vEf, 0, 'm/s')) : '',
-        ...halves.map((h) => tile(h.label + ' · splashdown', num(h.s.state.downrangeKm, 1, 'km'), (h.ct && h.ct.pre ? num(h.ct.pre.vEf, 1, 'm/s') + ' at impact · ' : '') + fmtT(tOf(h.s.state)))),
-        halves.length > 1 && has(halves[0].s.state.downrangeKm) ? tile('Half separation', num(Math.abs(halves[0].s.state.downrangeKm - halves[1].s.state.downrangeKm), 2, 'km'), 'downrange difference') : '',
+        dep ? tile('Deploy', fmtT(tOf(dep.state)), altTxt(dep.state.alt) + ' · ' + num(dep.state.vEf, 3, 'm/s')) : '',
+        ...halves.map((h) => tile(h.label + ' · splashdown', num(h.s.state.downrangeKm, 3, 'km'), (h.ct && h.ct.pre ? num(h.ct.pre.vEf, 3, 'm/s') + ' at impact · ' : '') + fmtT(tOf(h.s.state)))),
+        halves.length > 1 && has(halves[0].s.state.downrangeKm) ? tile('Half separation', num(Math.abs(halves[0].s.state.downrangeKm - halves[1].s.state.downrangeKm), 3, 'km'), 'downrange difference') : '',
       ]);
       o += chart({ title: 'Fairing paths — downrange vs altitude', xlab: 'downrange (km)', ylab: 'altitude (km)', h: 210, series: halves.map((h, i) => ({ pts: rowsOf(h.s.bodyIdx).map((r) => [r[3], r[1] / 1000]), cls: ['s2', 's3'][i % 2], label: h.label })) });
       o += card('Chute deploy and splashdown', stateTable(halves.map((h) => ({ label: h.label + ' · chute', st: h.cd && h.cd.state })).concat(halves.map((h) => ({ label: h.label + ' · splash', st: h.s.state })))));
-      o += card('Impact', kvs(halves.flatMap((h) => [h.cd ? kv(h.label + ' · time under chute', dur(h.s.t - h.cd.t)) : '', h.ct && h.ct.pre ? kv(h.label + ' · impact speed', num(h.ct.pre.vEf, 2, 'm/s'), 'vertical ' + sgn(h.ct.pre.vVert, 2) + ' · horizontal ' + sgn(h.ct.pre.vHoriz, 2)) : ''])));
+      o += card('Impact', kvs(halves.flatMap((h) => [h.cd ? kv(h.label + ' · time under chute', dur(h.s.t - h.cd.t)) : '', h.ct && h.ct.pre ? kv(h.label + ' · impact speed', num(h.ct.pre.vEf, 3, 'm/s'), 'vertical ' + sgn(h.ct.pre.vVert, 3) + ' · horizontal ' + sgn(h.ct.pre.vHoriz, 3)) : ''])));
       return o;
     } };
   }
@@ -454,21 +479,21 @@
       const rcsDv = d.rcsS && endSt.cum && d.rcsS.state.cum ? endSt.cum.dvRcs - d.rcsS.state.cum.dvRcs : null;
       const margin = has(endSt.dvAvail) && endSt.dv && has(endSt.dv.dvCircApo) ? endSt.dvAvail - endSt.dv.dvCircApo : null;
       let o = tiles([
-        tile('Ignition', fmtT(tOf(first.start)), altTxt(first.start.alt) + ' · ' + num(first.start.vEf, 0, 'm/s')),
-        tile('Main-engine cutoff', fmtT(tOf(last.end)), 'burn ' + dur(d.burns.reduce((a, s) => a + s.burnS, 0))),
-        tile('RCS boost', d.rcsS ? dur(d.rcsE.t - d.rcsS.t) : '—', has(rcsDv) ? 'Δv sensed ' + num(rcsDv, 2, 'm/s') : ''),
+        tile('Ignition', fmtT(tOf(first.start)), altTxt(first.start.alt) + ' · ' + num(first.start.vEf, 3, 'm/s')),
+        tile('Main-engine cutoff', fmtT(tOf(last.end)), 'burn ' + bdur(d.burns.reduce((a, s) => a + s.burnS, 0))),
+        tile('RCS boost', d.rcsS ? bdur(d.rcsE.t - d.rcsS.t) : '—', has(rcsDv) ? 'Δv sensed ' + num(rcsDv, 3, 'm/s') : ''),
         tile('Full shutdown', fmtT(tOf(endSt)), 'end of the stage burn'),
-        tile('Orbit at shutdown', endSt.orbit ? num(endSt.orbit.hp, 0) + ' × ' + num(endSt.orbit.ha, 0) + ' km' : '—', endSt.orbit ? 'e = ' + num(endSt.orbit.e, 4) + ' · P = ' + num(endSt.orbit.period / 60, 1, 'min') : ''),
-        tile('Engine Δv', num(d.burns.reduce((a, s) => a + s.dvThrust, 0), 0, 'm/s'), 'propellant ' + num(d.burns.reduce((a, s) => a + s.fuelUsed, 0) / 1000, 1, 't')),
+        tile('Orbit at shutdown', endSt.orbit ? orbTxt(endSt.orbit) : '—', endSt.orbit ? 'e = ' + eTxt(endSt.orbit.e) + ' · P = ' + perTxt(endSt.orbit.period) : ''),
+        tile('Engine Δv', num(d.burns.reduce((a, s) => a + s.dvThrust, 0), 3, 'm/s'), 'propellant ' + num(d.burns.reduce((a, s) => a + s.fuelUsed, 0), 1, 'kg')),
       ]);
       if (endSt.dv) {
         o += card('Δv still needed', tiles([
-          tile('Circularise at apogee', num(endSt.dv.dvCircApo, 1, 'm/s'), 'prograde burn at apogee'),
-          has(endSt.dv.dvToTargetPeri) ? tile('Raise perigee to target', sgn(endSt.dv.dvToTargetPeri, 1, 'm/s'), tg ? 'target ' + num(tg.periKm, 0) + ' km' : '') : '',
-          has(endSt.dvAvail) ? tile('Available', num(endSt.dvAvail, 0, 'm/s'), 'remaining propellant, rocket equation') : '',
-          has(margin) ? tile('Margin', sgn(margin, 0, 'm/s'), 'available − circularise') : '',
-          tg && endSt.orbit ? tile('Apogee vs target', sgn(endSt.orbit.ha - tg.apoKm, 2, 'km')) : '',
-          tg && endSt.orbit ? tile('Perigee vs target', sgn(endSt.orbit.hp - tg.periKm, 2, 'km')) : '',
+          tile('Circularise at apogee', num(endSt.dv.dvCircApo, 3, 'm/s'), 'prograde burn at apogee'),
+          has(endSt.dv.dvToTargetPeri) ? tile('Raise perigee to target', sgn(endSt.dv.dvToTargetPeri, 3, 'm/s'), tg ? 'target ' + num(tg.periKm, 0) + ' km' : '') : '',
+          has(endSt.dvAvail) ? tile('Available', num(endSt.dvAvail, 3, 'm/s'), 'remaining propellant, rocket equation') : '',
+          has(margin) ? tile('Margin', sgn(margin, 3, 'm/s'), 'available − circularise') : '',
+          tg && endSt.orbit ? tile('Apogee vs target', sgn(endSt.orbit.ha - tg.apoKm, apD(endSt.orbit), 'km')) : '',
+          tg && endSt.orbit ? tile('Perigee vs target', sgn(endSt.orbit.hp - tg.periKm, apD(endSt.orbit), 'km')) : '',
         ]), tg ? 'target ' + num(tg.periKm, 0) + ' × ' + num(tg.apoKm, 0) + ' km' : '');
       }
       const si = first.bodyIdx, rows = rowsOf(si), t0 = first.tStart - 20, t1 = d.rcsE.t + 20;
@@ -478,7 +503,7 @@
         orbitSvg([{ orbit: first.start.orbit && first.start.alt > 80000 ? first.start.orbit : null, label: 'at ignition' }, { orbit: endSt.orbit, label: 'at shutdown' }].filter((x) => x.orbit), tg));
       o += card('State at ignition, cutoff and full shutdown', stateTable([{ label: 'Ignition', st: first.start }, { label: 'Main cutoff', st: last.end }, { label: 'Full shutdown', st: endSt }]));
       const tot = endSt.cum;
-      if (tot) o += note('Stage totals so far — propellant used ' + num(tot.fuelUsed, 0, 'kg') + ' (from liftoff, whole stack) · engine Δv ' + num(tot.dvThrust, 0, 'm/s') + ' · RCS Δv ' + num(tot.dvRcs, 2, 'm/s') + '.');
+      if (tot) o += note('Stage totals so far — propellant used ' + num(tot.fuelUsed, 1, 'kg') + ' (from liftoff, whole stack) · engine Δv ' + num(tot.dvThrust, 3, 'm/s') + ' · RCS Δv ' + num(tot.dvRcs, 3, 'm/s') + '.');
       d.burns.forEach((s) => { o += burnCard(s, 'Stage burn · detail'); });
       return o;
     } };
@@ -491,11 +516,11 @@
       const sb = stageBurnData(), pred = sb.rcsE && sb.rcsE.state.dv ? sb.rcsE.state.dv.dvCircApo : null;
       const done = cs.reduce((a, s) => a + s.dvThrust, 0), last = cs[cs.length - 1], tg = DB.meta && DB.meta.targets;
       let o = tiles([
-        tile('Δv executed', num(done, 2, 'm/s'), has(pred) ? 'predicted ' + num(pred, 2) + ' · difference ' + sgn(done - pred, 2) : ''),
-        tile('Burn time', dur(cs.reduce((a, s) => a + s.burnS, 0)), 'propellant ' + num(cs.reduce((a, s) => a + s.fuelUsed, 0), 0, 'kg')),
-        last.end && last.end.orbit ? tile('Resulting orbit', num(last.end.orbit.hp, 1) + ' × ' + num(last.end.orbit.ha, 1) + ' km', 'e = ' + num(last.end.orbit.e, 5)) : '',
-        tg && last.end && last.end.orbit ? tile('Stage vs target', sgn(last.end.orbit.hp - tg.periKm, 2) + ' / ' + sgn(last.end.orbit.ha - tg.apoKm, 2) + ' km', 'perigee / apogee' + (has(DB.meta && DB.meta.kickMps) ? ' · stage ends ≈' + num(DB.meta.kickMps, 1) + ' m/s short on purpose (payload kick)' : '')) : '',
-        last.end ? tile('Propellant left', num(last.end.fuel, 0, 'kg'), has(last.end.dvAvail) ? 'Δv reserve ' + num(last.end.dvAvail, 0, 'm/s') : '') : '',
+        tile('Δv executed', num(done, 3, 'm/s'), has(pred) ? 'predicted ' + num(pred, 3) + ' · difference ' + sgn(done - pred, 3) : ''),
+        tile('Burn time', bdur(cs.reduce((a, s) => a + s.burnS, 0)), 'propellant ' + num(cs.reduce((a, s) => a + s.fuelUsed, 0), 1, 'kg')),
+        last.end && last.end.orbit ? tile('Resulting orbit', orbTxt(last.end.orbit), 'e = ' + eTxt(last.end.orbit.e)) : '',
+        tg && last.end && last.end.orbit ? tile('Stage vs target', sgn(last.end.orbit.hp - tg.periKm, apD(last.end.orbit)) + ' / ' + sgn(last.end.orbit.ha - tg.apoKm, apD(last.end.orbit)) + ' km', 'perigee / apogee' + (has(DB.meta && DB.meta.kickMps) ? ' · stage ends ≈' + num(DB.meta.kickMps, 3) + ' m/s short on purpose (payload kick)' : '')) : '',
+        last.end ? tile('Propellant left', num(last.end.fuel, 1, 'kg'), has(last.end.dvAvail) ? 'Δv reserve ' + num(last.end.dvAvail, 3, 'm/s') : '') : '',
       ]);
       o += orbitSvg([{ orbit: sb.rcsE && sb.rcsE.state.orbit, label: 'before' }, { orbit: last.end && last.end.orbit, label: 'after' }].filter((x) => x.orbit), tg);
       cs.forEach((s) => { o += burnCard(s, 'Circularisation burn'); });
@@ -531,13 +556,13 @@
     return { id: 'orbitpre', icon: '◌', title: late ? 'Stage · Orbit at release (separation not recorded)' : 'Stage · Orbit before release', quiet: !late, html() {
       const ob = src.orbit, tg = DB.meta && DB.meta.targets, kick = DB.meta && DB.meta.kickMps;
       let o = tiles([
-        tile('Stage orbit', num(ob.hp, 1) + ' × ' + num(ob.ha, 1) + ' km', (circEndState() ? 'after circularisation' : 'at release request') + ' · provisional', 'accent'),
-        tile('Eccentricity', num(ob.e, 5), 'period ' + num(ob.period / 60, 2, 'min')),
-        tg ? tile('Stage vs target', sgn(ob.hp - tg.periKm, 2) + ' / ' + sgn(ob.ha - tg.apoKm, 2) + ' km', 'perigee / apogee') : '',
+        tile('Stage orbit', orbTxt(ob), (circEndState() ? 'after circularisation' : 'at release request') + ' · provisional', 'accent'),
+        tile('Eccentricity', eTxt(ob.e), 'period ' + perTxt(ob.period)),
+        tg ? tile('Stage vs target', sgn(ob.hp - tg.periKm, apD(ob)) + ' / ' + sgn(ob.ha - tg.apoKm, apD(ob)) + ' km', 'perigee / apogee') : '',
         tile('Time', fmtT(tOf(src)), circEndState() ? 'full engine shutdown' : 'release requested'),
       ]);
       if (late) o += note('<b>The payload separation was not recorded</b> although the release was requested ' + dur(now - req.t) + ' ago. The final payload orbit needs the separation record; the numbers here are the stage orbit only.' + recorderDiag());
-      o += note('This is the <b>stage</b>, not the payload. Guidance ends the stage ' + (has(kick) ? 'about ' + num(kick, 1, 'm/s') + ' ' : '') + 'below the target speed on purpose, so that the payload eject kick brings the payload onto the target orbit. The final payload orbit (and its decay estimate) is recorded at physical separation, when the payload becomes its own body.');
+      o += note('This is the <b>stage</b>, not the payload. Guidance ends the stage ' + (has(kick) ? 'about ' + num(kick, 3, 'm/s') + ' ' : '') + 'below the target speed on purpose, so that the payload eject kick brings the payload onto the target orbit. The final payload orbit (and its decay estimate) is recorded at physical separation, when the payload becomes its own body.');
       o += orbitSvg([{ orbit: ob, label: 'stage' }], tg);
       return o;
     } };
@@ -556,13 +581,13 @@
       const D = decayRuns(ob, pl), mean = D.runs[1].r, lo = D.runs[0].r, hi = D.runs[2].r;
       const yrs = Math.max(...D.runs.map((x) => (x.r ? x.r.days : 0))) > 900;
       let o = tiles([
-        tile('Final payload orbit', num(ob.hp, 1) + ' × ' + num(ob.ha, 1) + ' km', 'perigee × apogee, after separation and eject kick', 'accent'),
-        tile('Eccentricity', num(ob.e, 5), 'period ' + num(ob.period / 60, 2, 'min')),
-        tg ? tile('Error vs target', sgn(ob.hp - tg.periKm, 2) + ' / ' + sgn(ob.ha - tg.apoKm, 2) + ' km', 'perigee / apogee · target ' + num(tg.periKm, 0) + ' × ' + num(tg.apoKm, 0)) : '',
-        tile('Orbital speed', num(s.vI, 1, 'm/s'), 'inertial · γ ' + num(s.gamma, 3, '°')),
+        tile('Final payload orbit', orbTxt(ob), 'perigee × apogee, after separation and eject kick', 'accent'),
+        tile('Eccentricity', eTxt(ob.e), 'period ' + perTxt(ob.period)),
+        tg ? tile('Error vs target', sgn(ob.hp - tg.periKm, apD(ob)) + ' / ' + sgn(ob.ha - tg.apoKm, apD(ob)) + ' km', 'perigee / apogee · target ' + num(tg.periKm, 0) + ' × ' + num(tg.apoKm, 0)) : '',
+        tile('Orbital speed', num(s.vI, 3, 'm/s'), 'inertial · γ ' + num(s.gamma, 4, '°')),
         tile('Separation', fmtT(tOf(s)), req ? 'requested ' + fmtT(tOf(req.state)) + ' · +' + dur(sep.t - req.t) + ' (engines spooling down)' : ''),
-        has(sep.sepSpeed) ? tile('Eject speed', num(sep.sepSpeed, 2, 'm/s'), 'relative to the stage' + (has(kick) ? ' · design kick ' + num(kick, 1) : '')) : '',
-        tile('Tip-off rate', sgn(s.omega, 3, '°/s'), 'tilt ' + sgn(s.tilt, 2, '°')),
+        has(sep.sepSpeed) ? tile('Eject speed', num(sep.sepSpeed, 3, 'm/s'), 'relative to the stage' + (has(kick) ? ' · design kick ' + num(kick, 3) : '')) : '',
+        tile('Tip-off rate', sgn(s.omega, 4, '°/s'), 'tilt ' + sgn(s.tilt, 3, '°')),
         tile('Estimated orbital lifetime', lifeTxt(mean), 'mean solar activity · range ' + lifeTxt(lo) + ' – ' + lifeTxt(hi), 'accent'),
         opn ? tile('Payload opened', '+' + dur(opn.t - sep.t), 'after separation') : '',
       ]);
@@ -570,7 +595,7 @@
         orbitSvg([{ orbit: ob, label: 'payload' }].concat(stg && stg.orbit ? [{ orbit: stg.orbit, label: 'stage' }] : []), tg),
         chart({ title: 'Orbit decay estimate — perigee altitude', xlab: yrs ? 'years after separation' : 'days after separation', ylab: 'km', h: 250, series: D.runs.map((x) => ({ pts: x.r ? x.r.track.map((p) => [yrs ? p[0] / 365.25 : p[0], Math.max(p[1], 100)]) : [], cls: x.cls, label: x.name })), ymax: ob.ha + 20, ymin: 80 }));
       o += card('What the separation did to the orbit', stateTable([{ label: 'Stage · end of circularisation', st: pre }, { label: 'Stage · at separation', st: stg }, { label: 'Payload · at separation', st: s }]),
-        has(sep.sepSpeed) ? 'payload moves ' + num(sep.sepSpeed, 2, 'm/s') + ' relative to the stage' : '');
+        has(sep.sepSpeed) ? 'payload moves ' + num(sep.sepSpeed, 3, 'm/s') + ' relative to the stage' : '');
       o += card('Orbit decay estimate', tiles(D.runs.map((x) => tile(x.name, lifeTxt(x.r), x.r && x.r.reentered ? 're-entry below 100 km' : 'beyond ' + num(x.r ? x.r.years : 0, 0) + ' y', x.cls === 's1' ? 'accent' : ''))) +
         kvs([
           kv('Payload', pl ? esc(pl.name || 'payload') : 'not recorded', pl ? num(pl.mass, 0, 'kg') + (pl.width ? ' · ' + num(pl.width, 2) + ' × ' + num(pl.height, 2) + ' m' : '') : ''),
@@ -578,7 +603,7 @@
           kv('Ballistic coefficient', num(1 / D.B, 0, 'kg/m²'), 'Cd = ' + num(D.cd, 1) + (D.assumed ? ' · mass/size not recorded, B assumed' : '')),
         ]) + note('Estimate: orbit-averaged drag decay in a static exponential atmosphere (mean solar activity; ×0.3 and ×3.5 density for solar min/max), non-rotating air, constant Cd, no third-body or J2 effects. Re-entry is counted below 100 km. Treat it as an order-of-magnitude figure, not a prediction.'), 'model');
       const cum = s.cum;
-      if (cum) o += note('Whole-vehicle totals up to separation: propellant used ' + num(cum.fuelUsed / 1000, 1, 't') + ' · engine Δv ' + num(cum.dvThrust, 0, 'm/s') + ' · RCS Δv ' + num(cum.dvRcs, 2, 'm/s') + (stg && has(stg.dvAvail) ? ' · stage reserve ' + num(stg.dvAvail, 0, 'm/s') + ' (' + num(stg.fuel, 0, 'kg') + ' propellant left)' : '') + '.');
+      if (cum) o += note('Whole-vehicle totals up to separation: propellant used ' + num(cum.fuelUsed, 1, 'kg') + ' · engine Δv ' + num(cum.dvThrust, 3, 'm/s') + ' · RCS Δv ' + num(cum.dvRcs, 3, 'm/s') + (stg && has(stg.dvAvail) ? ' · stage reserve ' + num(stg.dvAvail, 3, 'm/s') + ' (' + num(stg.fuel, 1, 'kg') + ' propellant left)' : '') + '.');
       return o;
     } };
   }
@@ -594,11 +619,11 @@
       const st = contacts('stage')[0] || contacts().find((c) => c.role !== 'booster' && c.role !== 'fairing' && c.role !== 'payload');
       let o = tiles([
         ds ? tile('Start', fmtT(tOf(ds.state)), altTxt(ds.state.alt)) : '',
-        tile('Engine Δv', num(burns.reduce((a, s) => a + s.dvThrust, 0), 1, 'm/s'), dur(burns.reduce((a, s) => a + s.burnS, 0))),
-        fin && fin.state.orbit ? tile('Orbit after burn', num(fin.state.orbit.hp, 0) + ' × ' + num(fin.state.orbit.ha, 0) + ' km') : '',
-        imp ? tile('Predicted impact', fmtT(DB.liftoffT != null ? imp.t - DB.liftoffT : imp.t), num(imp.downrangeKm, 0, 'km') + ' downrange · in ' + dur(imp.tof)) : '',
-        st && st.post ? tile('Actual contact', fmtT(st.tPlus != null ? st.tPlus : st.t), num(st.post.downrangeKm, 0, 'km') + (imp ? ' · ' + sgn(st.post.downrangeKm - imp.downrangeKm, 0, 'km') + ' vs predicted' : '')) : '',
-        fin ? tile('Propellant left', num(fin.state.fuel, 0, 'kg')) : '',
+        tile('Engine Δv', num(burns.reduce((a, s) => a + s.dvThrust, 0), 3, 'm/s'), bdur(burns.reduce((a, s) => a + s.burnS, 0))),
+        fin && fin.state.orbit ? tile('Orbit after burn', orbTxt(fin.state.orbit)) : '',
+        imp ? tile('Predicted impact', fmtT(DB.liftoffT != null ? imp.t - DB.liftoffT : imp.t), num(imp.downrangeKm, 3, 'km') + ' downrange · in ' + dur(imp.tof)) : '',
+        st && st.post ? tile('Actual contact', fmtT(st.tPlus != null ? st.tPlus : st.t), num(st.post.downrangeKm, 3, 'km') + (imp ? ' · ' + sgn(st.post.downrangeKm - imp.downrangeKm, 3, 'km') + ' vs predicted' : '')) : '',
+        fin ? tile('Propellant left', num(fin.state.fuel, 1, 'kg')) : '',
       ]);
       burns.forEach((s) => { o += burnCard(s, 'Deorbit burn'); });
       o += card('State at start, trim and completion', stateTable([{ label: 'Start', st: ds && ds.state }, { label: 'Trim done', st: trim && trim.state }, { label: 'Complete', st: dc && dc.state }]));

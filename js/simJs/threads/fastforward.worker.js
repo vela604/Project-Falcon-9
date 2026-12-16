@@ -73,8 +73,8 @@ importScripts(
   '../guidance/derivation.js?v=20241117-29',
   '../guidance/guidercs.js?v=20241117-29',
   '../guidance/guidance-blocks.js?v=20241117-29',
-  '../guidance/guidance-debrief.js?v=dbf3',
-  '../guidance/guidance.js?v=dbf3'
+  '../guidance/guidance-debrief.js?v=dbf5',
+  '../guidance/guidance.js?v=dbf5'
 );
     // [FF-BOOT] — confirm CONFIG.LANDING_PADS loaded from importScripts.
     // N=3 for fresh boot (LZ-1/2/3 defaults). Run-handler then overwrites

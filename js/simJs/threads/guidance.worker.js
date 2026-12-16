@@ -66,8 +66,8 @@ self.onmessage = (e) => {
   '../guidance/derivation.js?v=1794763797933',
   '../guidance/guidercs.js?v=1794763797933',
   '../guidance/guidance-blocks.js?v=1794763797933',
-  '../guidance/guidance-debrief.js?v=dbf3',
-  '../guidance/guidance.js?v=dbf3'
+  '../guidance/guidance-debrief.js?v=dbf5',
+  '../guidance/guidance.js?v=dbf5'
 );
       bootstrapped = true;
       self.postMessage({ type: 'ready' });
