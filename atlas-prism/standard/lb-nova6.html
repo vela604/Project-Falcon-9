@@ -1829,16 +1829,16 @@ async function doAltSearch(){
     }
 
     const probe = async a => {
-      a = r2(clampA(a));
+      a = r2(a);
       if(cache.has(a)) return cache.get(a);
       log('[alt] eval alt=' + a.toFixed(2) + ' km @ ' + _calLbl(bias));
       let usedBias = bias;
       let m = await evalAlt(a, usedBias);
       // Per-alt drift correction: if dr drifted at THIS alt, one more jump.
       const dr1 = m.contact ? m.contact.downrange : NaN;
-      if(Number.isFinite(dr1) && Math.abs(dr1) > CAL_TOL){
-        usedBias = Math.round((bias + _altWalkSign * dr1) * 10) / 10;
-        log('[alt]   dr=' + dr1.toFixed(1) + 'm > ' + CAL_TOL + ' \u2192 re-eval @ ' + _calLbl(usedBias), 'warn');
+      for(let k = 0, d = dr1; k < 3 && Number.isFinite(d) && Math.abs(d) > CAL_TOL; k++, d = m.contact ? m.contact.downrange : NaN){
+        usedBias = Math.round((usedBias + _altWalkSign * d) * 10) / 10;
+        log('[alt]   dr=' + d.toFixed(1) + 'm > ' + CAL_TOL + ' \u2192 re-eval @ ' + _calLbl(usedBias), 'warn');
         m = await evalAlt(a, usedBias);
       }
       const c = altCost(m);
@@ -1852,89 +1852,90 @@ async function doAltSearch(){
       return r;
     };
 
-    // Coarse sweep lo..hi (no refine pass: the pick is the middle of a plateau, so
-    // half-step refinement around one point adds nothing; shrink "step" if you want finer).
-    const alts = [];
-    for(let a = lo; a <= hi + 1e-9; a += step) alts.push(r2(a));
-    if(alts[alts.length - 1] < hi - 1e-9) alts.push(r2(hi));
-    // Sweep high to low, break on high-vy crash
-alts.reverse();
-for(const a of alts){
-    if(S.abort) break;
-    const r = await probe(a);
-    if (r && r.m && r.m.contact && r.m.contact.crashed) {
-        const vyImpact = Math.abs(vyTD(r.m.contact));
-        if (vyImpact > LIMITS.vy) {
-            log('[alt] breaking sweep: high-vy crash (' + vyImpact.toFixed(1) + ' m/s) at ' + a + ' km, lower alts will also crash', 'warn');
-            break;
-        }
-    }
-}
+    // Window search: feasible altitudes form a band. Too low = Fmax saturation, high-vy impact.
+    // Too high = hover slam (stall / climb at min throttle). Label each probe, then bisect both edges.
+    const TOL = 0.05, A_MIN = 0.1, A_MAX = r2(alignAltKm() - 0.1), MAX_PTS = 30;
+    const label = r => {
+      if(r.ok) return 'PASS';
+      const t = r.m && r.m.lbThr;
+      if((t && (t.stall || t.minFrac > 0.5)) || String(r.fail).startsWith('hop')) return 'HIGH';
+      if(t && t.satFrac > 0.3 && /^(vy|crashed)/.test(String(r.fail))) return 'LOW';
+      return 'UNKNOWN';
+    };
+    const pts = () => [...cache.values()].sort((p, q) => p.alt - q.alt);
+    const room = () => !S.abort && cache.size < MAX_PTS;
+    // untried point inside (a,b); several fractions so an UNKNOWN midpoint does not block the search
+    const between = (a, b) => [0.5, 0.382, 0.618, 0.25, 0.75].map(f => r2(a + f*(b - a))).find(x => x > a && x < b && !cache.has(x));
 
-    // Golden-section refine inside the feasible band. Coarse sweep at 'step'
-    // resolves only 'step'-km granularity; refine pulls a finer best-cost alt
-    // without needing a finer step input. Cost minimum is usually interior
-    // (both edges are dangerous — low = Fmax saturation, high = Fmin stall).
-    // Skip if band is degenerate (0 or 1 feasible point, or span <= TOL).
-    {
-      const okC = S.altRuns.filter(r => r.ok).sort((p, q) => p.alt - q.alt);
-      if(okC.length >= 2){
-        const passLo = okC[0].alt;
-        const passHi = okC[okC.length - 1].alt;
-        const span = passHi - passLo;
-        const TOL = Math.max(0.05, step * 0.2);
-        if(span > TOL && !S.abort){
-          log('[alt] feasible bracket [' + passLo.toFixed(2) + ', ' + passHi.toFixed(2) + '] span=' + span.toFixed(2) + 'km \u2014 golden refine', 'ok');
-          const PHI = 0.6180339887;
-          let _a = r2(passLo), _b = r2(passHi);
-          let _x1 = r2(_b - PHI*(_b-_a)), _x2 = r2(_a + PHI*(_b-_a));
-          if(_x1 < _x2){
-            let _f1 = null, _f2 = null;
-            const _RMAX = 5;
-            let _ri = 0;
-            while((_b - _a) > TOL && _ri < _RMAX && !S.abort){
-              _ri++;
-              if(_f1 == null){ const _r = await probe(_x1); _f1 = _r.ok ? _r.cost : 1e6; }
-              if(_f2 == null){ const _r = await probe(_x2); _f2 = _r.ok ? _r.cost : 1e6; }
-              if(_f1 <= _f2){
-                _b = _x2; _x2 = _x1; _f2 = _f1;
-                _x1 = r2(_b - PHI*(_b-_a));
-                if(_x1 === _x2) break;
-                _f1 = null;
-              } else {
-                _a = _x1; _x1 = _x2; _f1 = _f2;
-                _x2 = r2(_a + PHI*(_b-_a));
-                if(_x1 === _x2) break;
-                _f2 = null;
-              }
-            }
-            log('[alt] refined to [' + _a.toFixed(2) + ', ' + _b.toFixed(2) + '] in ' + _ri + ' iters', 'ok');
-          }
-        }
+    for(let a = Math.min(hi, A_MAX); a >= lo - 1e-9 && room(); a -= step) await probe(r2(a));
+    if(room()) await probe(r2(Math.max(A_MIN, lo)));
+
+    // 1) no PASS yet: bisect LOW..HIGH, or extend the range
+    while(room() && !pts().some(r => r.ok)){
+      const p = pts(), lows = p.filter(r => label(r) === 'LOW'), highs = p.filter(r => label(r) === 'HIGH');
+      const a = lows.length ? lows[lows.length - 1].alt : null, b = highs.length ? highs[0].alt : null;
+      let x;
+      if(a != null && b != null && a < b){
+        if(b - a <= TOL){ log('[alt] LOW and HIGH touch at ' + a + '\u2013' + b + ' km: no feasible window', 'warn'); break; }
+        x = between(a, b);
+      } else if(a != null && b == null){ x = r2(Math.min(A_MAX, p[p.length - 1].alt + step)); }
+      else if(b != null && a == null){ x = r2(Math.max(A_MIN, p[0].alt - step)); }
+      if(x == null || cache.has(x)){          // labels unclear or out of order: fill the widest gap
+        let w = TOL; x = null;
+        for(let i = 1; i < p.length; i++) if(p[i].alt - p[i-1].alt > w){ w = p[i].alt - p[i-1].alt; x = between(p[i-1].alt, p[i].alt); }
+        if(x == null) break;
+      }
+      await probe(x);
+    }
+
+    // largest contiguous PASS block (UNKNOWN does not split it, LOW/HIGH does)
+    const block = () => {
+      let best = [], cur = [];
+      for(const r of pts()){
+        if(r.ok) cur.push(r); else if(label(r) !== 'UNKNOWN') cur = [];
+        if(cur.length && (cur.length > best.length || cur[cur.length-1].alt - cur[0].alt > best[best.length-1].alt - best[0].alt)) best = cur.slice();
+      }
+      return best;
+    };
+
+    // 2) refine both edges of the window
+    for(const dir of [-1, 1]){
+      for(let i = 0; i < 8 && room(); i++){
+        const b = block(); if(!b.length) break;
+        const edge = (dir < 0 ? b[0] : b[b.length - 1]).alt;
+        const out = pts().filter(r => !r.ok && label(r) !== 'UNKNOWN' && dir*(r.alt - edge) > 0);
+        const near = dir < 0 ? out[out.length - 1] : out[0];
+        let x;
+        if(!near) x = r2(Math.max(A_MIN, Math.min(A_MAX, edge + dir*step)));
+        else if(Math.abs(near.alt - edge) <= TOL) break;
+        else x = between(Math.min(edge, near.alt), Math.max(edge, near.alt));
+        if(x == null || cache.has(x)) break;
+        await probe(x);
       }
     }
 
-    const oks = S.altRuns.filter(r => r.ok);
-    if(oks.length){
-      const minCost = Math.min(...oks.map(r => r.cost));
-      const tied = oks.filter(r => r.cost - minCost <= ALT_TIE).sort((p, q) => p.alt - q.alt);
-      const mid = (tied[0].alt + tied[tied.length - 1].alt) / 2;
+    // 3) sample inside the window, then pick with margin from both edges
+    for(const f of [0.5, 0.3, 0.7]){
+      const b = block(); if(b.length < 2 || !room()) break;
+      const x = r2(b[0].alt + f*(b[b.length-1].alt - b[0].alt));
+      if(!cache.has(x)) await probe(x);
+    }
+
+    const win = block();
+    if(win.length){
+      const L = win[0].alt, U = win[win.length - 1].alt, mid = (L + U) / 2, mg = 0.2 * (U - L);
+      let cand = win.filter(r => r.alt >= L + mg - 1e-9 && r.alt <= U - mg + 1e-9);
+      if(!cand.length) cand = win;
+      const minCost = Math.min(...cand.map(r => r.cost));
+      const tied = cand.filter(r => r.cost - minCost <= ALT_TIE);
       S.altBest = tied.reduce((a, r) => Math.abs(r.alt - mid) < Math.abs(a.alt - mid) ? r : a);
       S.altTied = tied;
       $('lbAlt').value = S.altBest.alt;
-      // Seed the correct follow-up field based on mode (RTLS uses biasStart,
-      // ASDS uses posStart — those are the search entry points for the
-      // respective modes' doScan manual scan).
-      if (S.mode === 'ASDS') {
-        $('posStart').value = bias;
-      } else {
-        $('biasStart').value = bias;
-      }
-      log('Alt search complete. LB alt=' + S.altBest.alt.toFixed(2) + ' km (tied-best span ' +
-          tied[0].alt.toFixed(2) + '\u2013' + tied[tied.length - 1].alt.toFixed(2) + ' km, cost ' + S.altBest.cost.toFixed(2) +
-          '), probe ' + _calLbl(bias), 'ok');
+      if (S.mode === 'ASDS') $('posStart').value = bias; else $('biasStart').value = bias;
+      log('Alt search complete. LB alt=' + S.altBest.alt.toFixed(2) + ' km (feasible window ' +
+          L.toFixed(2) + '\u2013' + U.toFixed(2) + ' km, cost ' + S.altBest.cost.toFixed(2) + '), probe ' + _calLbl(bias), 'ok');
     } else {
-      log('Alt search: no altitude in [' + lo + ', ' + hi + '] landed cleanly \u2014 widen range or check stack.', 'warn');
+      log('Alt search: no feasible altitude found (' + cache.size + ' probed) \u2014 check engine count, min throttle or landing fuel.', 'warn');
     }
   } catch(e){
     log('Alt search stopped: ' + e.message, e.message === 'aborted' ? 'warn' : 'err');
