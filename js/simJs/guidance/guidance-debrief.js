@@ -67,7 +67,7 @@ const GuideDebrief = (function () {
   }
   function _role(b) {
     if (!b) return '?';
-    if (b.payloadBody) return 'payload';
+    if (b.payloadBody || /^payload-/.test(String(b.id || ''))) return 'payload';
     if (b.fairingHalf) return 'fairing';
     if (b.members && b.members[0] && b.members[0].stageRole) return b.members[0].stageRole;
     return b.isActive ? 'active' : '?';
@@ -263,9 +263,27 @@ const GuideDebrief = (function () {
     if (!D.meta.payload && ctx.payloadInfo) D.meta.payload = Object.assign({}, ctx.payloadInfo);
     if (!D.meta.wind && snap.wind) D.meta.wind = { enabled: !!snap.wind.enabled, speed: _num(snap.wind.speed), directionDeg: _num(snap.wind.directionDeg) };
 
+    D.diag = D.diag || { n: 0, errs: 0 };
+    D.diag.n++; D.diag.lastT = _round(T, 3);
     for (let i = 0; i < snap.bodies.length; i++) {
+      try { _tickBody(D, snap, ctx, env, T, dt, i); }
+      catch (e) {                                        // one bad body must never stop the recorder for the others
+        D.diag.errs++;
+        if (!D.diag.err || D.diag.errs <= 3) D.diag.err = { t: _round(T, 2), body: i, msg: String(e && e.message), stack: String(e && e.stack).split('\n').slice(0, 4).join(' | ') };
+      }
+    }
+    // keep the UI copy fresh while a burn is open or a release is pending (the view is only re-sent when rev changes)
+    if (T >= (D.revNext || 0)) {
+      let openSeg = false; for (let k = 0; k < D.segs.length; k++) if (D.segs[k].open) { openSeg = true; break; }
+      const relPending = D.marks.some((m) => m.name === 'PAYLOAD_RELEASE') && !D.marks.some((m) => m.name === 'PAYLOAD_SEPARATED');
+      if (openSeg || relPending) { D.rev++; D.revNext = T + 2; } else D.revNext = T + 5;
+    }
+  }
+
+  function _tickBody(D, snap, ctx, env, T, dt, i) {
+    {
       const b = snap.bodies[i];
-      if (!b || !Number.isFinite(b.rx)) continue;
+      if (!b || !Number.isFinite(b.rx)) return;
       let trk = D.bodies[i];
       if (!trk) trk = D.bodies[i] = newTracker(D, i, b);
       trk.id = b.id; trk.role = _role(b);
@@ -289,6 +307,14 @@ const GuideDebrief = (function () {
       }
       trk.pvx = b.vx; trk.pvy = b.vy; trk.nMemPrev = nMem; trk.aP = aProper;
       const altMSL = Math.hypot(b.rx, b.ry) - _num(env.EARTH_RADIUS, 6371000);
+
+      // ---- short history of full states (event marks that are detected late are stamped from here) ----
+      if (!(T < (trk.ringNext || 0)) && (eng.mdot > BURN_MDOT_KGS || _qPa(b) > 300) && !b.landed && !b.crashed) {
+        const R = trk.ring || (trk.ring = []);
+        R.push(snapState(D, b, i, snap, ctx, { mass: true }));
+        if (R.length > 28) R.shift();
+        trk.ringNext = T + 0.25;
+      }
 
       // ---- engine burn segments -------------------------------------------
       if (eng.mdot > BURN_OFF_MDOT) trk.belowT = null, trk.endSnap = null;      // engines still running (or relit)
@@ -324,19 +350,35 @@ const GuideDebrief = (function () {
         if (eng.thrust > sg.thrustPeak) sg.thrustPeak = eng.thrust;
         const q = _qPa(b);
         if (q > sg.qPeak) sg.qPeak = q;
-        const g = aProper / G0; if (g > sg.gPeak) sg.gPeak = g;
+        const Mnow = Math.max(1, (sg.M0 || (_num(b.dryMass) + fuelNow)) - (sg.fuel0 - fuelNow));
+        const g = Math.max(aProper, eng.thrust / Mnow) / G0;       // sensed acceleration, cross-checked against thrust / mass
+        if (g > sg.gPeak) { sg.gPeak = g; sg.gPeakT = T; sg.gPeakThr = eng.FmaxOn > 0 ? eng.frac : null; sg.gPeakM = Mnow; }
         if (eng.nOn > sg.nOnMax) sg.nOnMax = eng.nOn;
+        // last tick that was NOT the shutdown ramp: what the engine was really doing when guidance cut it
+        if (eng.FmaxOn > 0 && eng.frac >= 0.2 && eng.mdot > BURN_MDOT_KGS) {
+          const L = trk.cutLite || (trk.cutLite = {});
+          L.t = T; L.thrust = eng.thrust; L.throttle = eng.frac; L.mdot = eng.mdot; L.nOn = eng.nOn; L.g = g; L.mass = Mnow; L.fuel = fuelNow;
+          L.vr = (_num(b.vx) * _num(b.rx) + _num(b.vy) * _num(b.ry)) / (Math.hypot(b.rx, b.ry) || 1); L.altMSL = altMSL;
+        }
 
         if (eng.mdot <= BURN_OFF_MDOT) {
-          if (trk.belowT == null) { trk.belowT = T; trk.endSnap = snapState(D, b, i, snap, ctx, { mass: true }); }
+          if (trk.belowT == null || !trk.endSnap) { trk.belowT = T; trk.endSnap = snapState(D, b, i, snap, ctx, { mass: true }); }
           else if (T - trk.belowT >= BURN_END_HOLD_S) {
             sg.open = false; sg.tEnd = trk.belowT; sg.end = trk.endSnap;
+            if (trk.cutLite && trk.cutLite.t != null) {
+              const L = trk.cutLite;
+              sg.cut = { t: _round(L.t, 3), tPlus: D.liftoffT == null ? null : _round(L.t - D.liftoffT, 3), thrust: _round(L.thrust, 0), throttle: _round(L.throttle, 4), mdot: _round(L.mdot, 2), enginesOn: L.nOn,
+                g: _round(L.g, 3), mass: _round(L.mass, 1), fuel: _round(L.fuel, 1), vr: _round(L.vr, 3), altMSL: _round(L.altMSL, 1), spoolDownS: _round(trk.belowT - L.t, 3) };
+            }
+            trk.cutLite = null;
+            // the 0.4 s confirmation hold after shutdown is not burn time
+            const holdTail = Math.min(sg.burnS, Math.max(0, T - trk.belowT)); sg.burnS -= holdTail; trk.cum.burnT -= holdTail;
             sg.fuelUsed = sg.fuel0 - (trk.endSnap.fuel != null ? trk.endSnap.fuel : fuelNow);
             sg.dvThrust = _round(sg.dvThrust, 3);
             sg.thrustMean = sg.burnS > 0 ? _round(sg.thrustSum / sg.burnS, 0) : 0;
             sg.fracMean = sg.fracT > 0 ? _round(sg.fracSum / sg.fracT, 4) : null;
             sg.fracMin = _round(sg.fracMin, 4); sg.fracMax = _round(sg.fracMax, 4);
-            sg.qPeak = _round(sg.qPeak / 1000, 3); sg.gPeak = _round(sg.gPeak, 3);
+            sg.qPeak = _round(sg.qPeak / 1000, 3); sg.gPeak = _round(sg.gPeak, 3); if (sg.gPeakT != null) { sg.gPeakT = _round(sg.gPeakT, 3); sg.gPeakThr = _round(sg.gPeakThr, 4); sg.gPeakM = _round(sg.gPeakM, 1); }
             sg.burnS = _round(sg.burnS, 3);
             delete sg.thrustSum; delete sg.fracSum; delete sg.fracT;
             trk.burning = false; trk.seg = null; trk.belowT = null; trk.endSnap = null;
@@ -350,7 +392,7 @@ const GuideDebrief = (function () {
       }
 
       // ---- physical payload separation: the payload becomes its own body, kick already applied --------
-      if (b.payloadBody && !trk.sepDone) {
+      if ((b.payloadBody || /^payload-/.test(String(b.id || ''))) && !trk.sepDone) {
         trk.sepDone = true;
         try {
           const sIdx = Number.isInteger(ctx.stageIdx) ? ctx.stageIdx : 0, sb = snap.bodies[sIdx];
@@ -420,7 +462,12 @@ const GuideDebrief = (function () {
       for (const ti of targets) {
         const b = snap.bodies[ti];
         if (!b || !Number.isFinite(b.rx)) continue;
-        const m = { name, t: _round(T, 3), bodyIdx: ti, bodyId: b.id, role: _role(b), state: snapState(D, b, ti, snap, ctx, { mass: true }) };
+        let st0 = null;
+        if (Math.abs(_num(snap.simTime) - T) > 0.25) {
+          const R = D.bodies[ti] && D.bodies[ti].ring;
+          if (R && R.length) { let best = null; for (const x of R) if (!best || Math.abs(x.t - T) < Math.abs(best.t - T)) best = x; if (best && Math.abs(best.t - T) <= 0.3) st0 = best; }
+        }
+        const m = { name, t: _round(T, 3), bodyIdx: ti, bodyId: b.id, role: _role(b), state: st0 || snapState(D, b, ti, snap, ctx, { mass: true }) };
         if (Math.abs(_num(snap.simTime) - T) > 0.25) m.detectedAt = _round(_num(snap.simTime), 3);   // e.g. MAX_Q is announced after the peak
         if (extra) {
           if (Number.isFinite(extra.peakQ_kPa)) m.peakQ_kPa = _round(extra.peakQ_kPa, 3);
@@ -455,7 +502,7 @@ const GuideDebrief = (function () {
   // restoreState re-links it to the entry in D.segs.
   function exportState(D) {
     const bodies = {};
-    for (const k in D.bodies) { const t = D.bodies[k]; bodies[k] = Object.assign({}, t, { seg: t.seg ? { id: t.seg.id } : null }); }
+    for (const k in D.bodies) { const t = D.bodies[k]; bodies[k] = Object.assign({}, t, { seg: t.seg ? { id: t.seg.id } : null, ring: undefined }); }
     return JSON.parse(JSON.stringify(Object.assign({}, D, { bodies })));
   }
   function restoreState(data) {
@@ -471,7 +518,7 @@ const GuideDebrief = (function () {
   }
   // What the UI gets: everything except the runtime trackers.
   function view(D) {
-    return { v: D.v, rev: D.rev, liftoffT: D.liftoffT, meta: D.meta, segs: D.segs, marks: D.marks, bounds: D.bounds, contacts: D.contacts, series: D.series, curPhase: D.curPhase };
+    return { v: D.v, rev: D.rev, liftoffT: D.liftoffT, meta: D.meta, segs: D.segs, marks: D.marks, bounds: D.bounds, contacts: D.contacts, series: D.series, curPhase: D.curPhase, diag: D.diag || null };
   }
 
   // ----------------------------------------------------------- orbit decay estimate

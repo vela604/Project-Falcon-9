@@ -174,33 +174,52 @@
       '<text class="axl" x="' + (L + iw / 2) + '" y="' + (H - 4) + '" text-anchor="middle">' + esc(o.xlab || '') + '</text>' + (o.ylab ? '<text class="axl" transform="translate(10 ' + (T + ih / 2) + ') rotate(-90)" text-anchor="middle">' + esc(o.ylab) + '</text>' : '') + (o.y2lab ? '<text class="axl" transform="translate(' + (W - 4) + ' ' + (T + ih / 2) + ') rotate(90)" text-anchor="middle">' + esc(o.y2lab) + '</text>' : '') + '</svg></div>';
   }
 
-  // Polar orbit diagram with the radial scale exaggerated (a 300 km orbit is otherwise invisible next to the Earth).
+  // Polar orbit diagram.
+  //  - Orbits that stay above the ground: radial scale exaggerated so a 300 km orbit is visible next to the Earth.
+  //  - Any orbit whose perigee is below the surface (e.g. 320 x -2200 km before circularisation): TRUE scale, Earth drawn
+  //    at its real size, the part of the ellipse underneath the surface dashed. (Exaggerating a sub-surface perigee
+  //    collapses it onto the centre of the disk, which is what the old diagram did.)
   function orbitSvg(orbs, targets) {
-    const W = 360, H = 300, cx = W / 2, cy = H / 2, R0 = 64;
-    let maxAlt = 50;
-    for (const o of orbs) if (o.orbit && has(o.orbit.ha)) maxAlt = Math.max(maxAlt, o.orbit.ha);
-    if (targets && has(targets.apoKm)) maxAlt = Math.max(maxAlt, targets.apoKm);
-    const k = 78 / maxAlt, Re = 6371;
-    const rv = (altKm) => R0 + Math.max(altKm, -R0 / k * 0.9) * k;
-    let g = '<circle class="earth" cx="' + cx + '" cy="' + cy + '" r="' + R0 + '"/><text class="ax" x="' + cx + '" y="' + (cy + 4) + '" text-anchor="middle">Earth</text>';
+    const W = 360, H = 300, cx = W / 2, cy = H / 2, Re = 6371;
+    const valid = orbs.filter((o) => o.orbit && has(o.orbit.ha) && has(o.orbit.hp) && has(o.orbit.e));
+    const sub = valid.some((o) => o.orbit.hp < 0);
+    let g, scaleNote, rv, R0;
+    if (sub) {
+      let rMax = Re + 50;
+      for (const o of valid) rMax = Math.max(rMax, Re + o.orbit.ha);
+      if (targets && has(targets.apoKm)) rMax = Math.max(rMax, Re + targets.apoKm);
+      const k = 128 / rMax;                                  // px per km
+      R0 = Re * k; rv = (altKm) => (Re + altKm) * k;
+      scaleNote = 'True scale (1 px ≈ ' + num(1 / k, 0) + ' km). Dashed = part of the orbit below the surface; a perigee below 0 km means this orbit would hit the Earth.';
+    } else {
+      R0 = 64;
+      let maxAlt = 50;
+      for (const o of valid) maxAlt = Math.max(maxAlt, o.orbit.ha);
+      if (targets && has(targets.apoKm)) maxAlt = Math.max(maxAlt, targets.apoKm);
+      const k = 78 / maxAlt;
+      rv = (altKm) => R0 + Math.max(altKm, 0) * k;
+      scaleNote = 'Radial scale exaggerated ×' + num(k * Re / R0, 0) + ' so a low orbit can be seen.';
+    }
+    g = '<circle class="earth" cx="' + cx + '" cy="' + cy + '" r="' + R0.toFixed(1) + '"/><text class="ax" x="' + cx + '" y="' + (cy + 4) + '" text-anchor="middle">Earth</text>';
     if (targets && has(targets.periKm)) g += '<circle class="tgt" cx="' + cx + '" cy="' + cy + '" r="' + rv(targets.periKm).toFixed(1) + '"/>' + (has(targets.apoKm) && targets.apoKm !== targets.periKm ? '<circle class="tgt" cx="' + cx + '" cy="' + cy + '" r="' + rv(targets.apoKm).toFixed(1) + '"/>' : '');
     const cls = ['s1', 's2', 's3'];
-    orbs.forEach((o, n) => {
-      const ob = o.orbit; if (!ob || !has(ob.ha) || !has(ob.hp) || !has(ob.e)) return;
-      const a = (Re + ob.ha + Re + ob.hp) / 2, e = ob.e, p = a * (1 - e * e);
-      let d = '';
-      for (let i = 0; i <= 120; i++) {
-        const th = i / 120 * Math.PI * 2, r = p / (1 + e * Math.cos(th)), alt = r - Re, rr = rv(alt);
-        d += (i ? 'L' : 'M') + (cx + rr * Math.cos(th)).toFixed(1) + ' ' + (cy - rr * Math.sin(th)).toFixed(1);
+    valid.forEach((o, n) => {
+      const ob = o.orbit, a = (Re + ob.ha + Re + ob.hp) / 2, e = ob.e, p = a * (1 - e * e);
+      const runs = []; let cur = null;
+      for (let i = 0; i <= 180; i++) {
+        const th = i / 180 * Math.PI * 2, r = p / (1 + e * Math.cos(th)), alt = r - Re, rr = rv(alt), under = sub && alt < 0;
+        const pt = (cx + rr * Math.cos(th)).toFixed(1) + ' ' + (cy - rr * Math.sin(th)).toFixed(1);
+        if (!cur || cur.under !== under) { const prev = cur; cur = { under, d: prev ? 'M' + prev.last + 'L' + pt : 'M' + pt, last: pt }; runs.push(cur); }
+        else { cur.d += 'L' + pt; cur.last = pt; }
       }
-      g += '<path class="ln ' + cls[n % 3] + '" d="' + d + '"/>';
+      for (const r of runs) g += '<path class="ln ' + cls[n % 3] + '"' + (r.under ? ' stroke-dasharray="4 3" opacity="0.8"' : '') + ' d="' + r.d + '"/>';
       if (n === 0) {
         g += '<circle class="pt" cx="' + (cx + rv(ob.hp)).toFixed(1) + '" cy="' + cy + '" r="3.5"/><text class="ax" x="' + (cx + rv(ob.hp) - 8).toFixed(1) + '" y="' + (cy - 8) + '" text-anchor="end">Pe ' + num(ob.hp, 0) + '</text>' +
           '<circle class="pt" cx="' + (cx - rv(ob.ha)).toFixed(1) + '" cy="' + cy + '" r="3.5"/><text class="ax" x="' + (cx - rv(ob.ha) + 8).toFixed(1) + '" y="' + (cy - 8) + '">Ap ' + num(ob.ha, 0) + '</text>';
       }
     });
     const leg = orbs.map((o, n) => o.label ? '<span class="lg ' + cls[n % 3] + '">' + esc(o.label) + '</span>' : '').join('') + (targets ? '<span class="lg tg">target ' + num(targets.periKm, 0) + (targets.apoKm !== targets.periKm ? '–' + num(targets.apoKm, 0) : '') + ' km</span>' : '');
-    return '<div class="dbx-chart"><div class="cap"><b>Orbit (altitudes, km)</b>' + leg + '</div><svg viewBox="0 0 ' + W + ' ' + H + '"><g>' + g + '</g></svg><div class="dbx-note">Radial scale exaggerated ×' + num(k * Re / R0, 0) + ' so a low orbit can be seen.</div></div>';
+    return '<div class="dbx-chart"><div class="cap"><b>Orbit (altitudes, km)</b>' + leg + '</div><svg viewBox="0 0 ' + W + ' ' + H + '"><g>' + g + '</g></svg><div class="dbx-note">' + scaleNote + '</div></div>';
   }
 
   function gantt() {
@@ -253,7 +272,13 @@
       tile('Peak thrust', num(sg.thrustPeak / 1000, 0, 'kN'), sg.nOnMax ? sg.nOnMax + ' engine' + (sg.nOnMax > 1 ? 's' : '') : ''),
       sg.gPeak > 0.01 || sg.qPeak > 0.05 ? tile('Peak load in burn', num(sg.gPeak, 2, 'g'), sg.qPeak > 0.05 ? 'Q ' + num(sg.qPeak, 1, 'kPa') : '') : '',
     ]);
-    body += stateTable([{ label: 'Ignition', st }, { label: 'Shutdown', st: en }]);
+    const cu = sg.cut;
+    if (cu) body += tiles([
+      tile('At cutoff', num(cu.throttle * 100, 0, '%') + ' · ' + num(cu.thrust / 1000, 0, 'kN'), 'last commanded-throttle tick ' + fmtT(has(cu.tPlus) ? cu.tPlus : cu.t) + ' · spool-down ' + dur(cu.spoolDownS)),
+      tile('Load at cutoff', num(cu.g, 2, 'g'), 'mass ' + num(cu.mass, 0, 'kg') + ' · vertical speed ' + sgn(cu.vr, 2, 'm/s')),
+      has(sg.gPeakT) ? tile('Peak load at', fmtT(sg.gPeakT - liftT()), num(sg.gPeak, 2, 'g') + (has(sg.gPeakThr) ? ' · throttle ' + num(sg.gPeakThr * 100, 0, '%') : '') + ' · mass ' + num(sg.gPeakM, 0, 'kg')) : '',
+    ]);
+    body += stateTable([{ label: 'Ignition (spool-up begins)', st }, { label: 'Full shutdown', st: en }]);
     return card(title, body, sg.open ? badge('in progress') : fmtT(tOf(st)) + ' → ' + fmtT(tOf(en)));
   }
 
@@ -499,20 +524,27 @@
   }
   function secPreOrbit() {
     if (mark1('PAYLOAD_SEPARATED')) return null;
-    const src = circEndState();
+    const req = mark1('PAYLOAD_RELEASE');
+    const src = circEndState() || (req && req.state);
     if (!src || !src.orbit || !has(src.orbit.ha)) return null;
-    return { id: 'orbitpre', icon: '◌', title: 'Stage · Orbit before release', quiet: true, html() {
+    const now = STATUS && STATUS.simTime, late = !!(req && has(now) && has(req.t) && now - req.t > 8);   // separation should follow within a few seconds
+    return { id: 'orbitpre', icon: '◌', title: late ? 'Stage · Orbit at release (separation not recorded)' : 'Stage · Orbit before release', quiet: !late, html() {
       const ob = src.orbit, tg = DB.meta && DB.meta.targets, kick = DB.meta && DB.meta.kickMps;
       let o = tiles([
-        tile('Stage orbit', num(ob.hp, 1) + ' × ' + num(ob.ha, 1) + ' km', 'after circularisation · provisional', 'accent'),
+        tile('Stage orbit', num(ob.hp, 1) + ' × ' + num(ob.ha, 1) + ' km', (circEndState() ? 'after circularisation' : 'at release request') + ' · provisional', 'accent'),
         tile('Eccentricity', num(ob.e, 5), 'period ' + num(ob.period / 60, 2, 'min')),
         tg ? tile('Stage vs target', sgn(ob.hp - tg.periKm, 2) + ' / ' + sgn(ob.ha - tg.apoKm, 2) + ' km', 'perigee / apogee') : '',
-        tile('Time', fmtT(tOf(src)), 'full engine shutdown'),
+        tile('Time', fmtT(tOf(src)), circEndState() ? 'full engine shutdown' : 'release requested'),
       ]);
+      if (late) o += note('<b>The payload separation was not recorded</b> although the release was requested ' + dur(now - req.t) + ' ago. The final payload orbit needs the separation record; the numbers here are the stage orbit only.' + recorderDiag());
       o += note('This is the <b>stage</b>, not the payload. Guidance ends the stage ' + (has(kick) ? 'about ' + num(kick, 1, 'm/s') + ' ' : '') + 'below the target speed on purpose, so that the payload eject kick brings the payload onto the target orbit. The final payload orbit (and its decay estimate) is recorded at physical separation, when the payload becomes its own body.');
       o += orbitSvg([{ orbit: ob, label: 'stage' }], tg);
       return o;
     } };
+  }
+  function recorderDiag() {
+    const d = DB && DB.diag; if (!d) return '';
+    return ' <br><small>Recorder: ' + d.n + ' ticks, last at ' + fmtT(d.lastT - liftT()) + (d.errs ? ', <b>' + d.errs + ' errors</b>: ' + esc((d.err && d.err.msg) || (d.drive && d.drive.msg) || '?') : ', no errors') + '.</small>';
   }
 
   function secPayload() {

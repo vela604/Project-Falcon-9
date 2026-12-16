@@ -55,7 +55,13 @@ const Guidance = (function () {
 
   // Called once per snapshot from guidance.worker.js. Applies (or skips)
   // IMU noise, stores both versions, and hands the measured one to tick().
+  // The recorder runs in a finally: if the guide or the telemetry trackers throw on some tick (for example once the
+  // payload body exists), the recorder must still see that snapshot.
   function onSnapshot(rawSnapshot) {
+    try { _onSnapshotInner(rawSnapshot); }
+    finally { _debriefDrive(_lastRawSnapshot || _lastMeasuredSnapshot); }
+  }
+  function _onSnapshotInner(rawSnapshot) {
     _lastRawSnapshot = rawSnapshot;
     _lastMeasuredSnapshot = measure(rawSnapshot);
     _lastSimTime = _lastMeasuredSnapshot.simTime || 0;
@@ -136,7 +142,6 @@ const Guidance = (function () {
         _phaseLog[ph] = { startT: nowT, endT: null, fuelStart: fuelNow, fuelEnd: null, fuelDelta: null, bodyTag: (function() { const map = GUIDE_PHASE_DISPLAY[_activeGuide] || {}; const d = (ph in map) ? map[ph] : ph; return (d === null) ? '?' : _phaseBodyTag(d); })() };
       }
     }
-    _debriefDrive(_lastRawSnapshot || _lastMeasuredSnapshot);
   }
 
   // ============================================================
@@ -460,7 +465,9 @@ function _debriefDrive(snap) {
       GuideDebrief.phaseChange(D, 'rtls', prev, _dbRtlsPhaseNow, T, bodyRtls, bodyRtls, snap, ctx);
     }
     GuideDebrief.tick(D, snap, ctx);
-  } catch (e) { /* the recorder must never disturb guidance */ }
+  } catch (e) {   // the recorder must never disturb guidance, but a failure must be visible in the export
+    try { if (_debrief) { _debrief.diag = _debrief.diag || { n: 0, errs: 0 }; _debrief.diag.errs++; _debrief.diag.drive = { t: snap && snap.simTime, msg: String(e && e.message), stack: String(e && e.stack).split('\n').slice(0, 4).join(' | ') }; } } catch (_e) {}
+  }
 }
 let _liftoffFired = false;
 let _landingBurnFired = false;
@@ -817,7 +824,7 @@ function setActiveGuide(name) {
     out.runResult = _computeRunResult();
     if (_debrief && typeof GuideDebrief !== 'undefined') {
       _dbSendN++;
-      if (_debrief.rev !== _dbSentRev || _dbSendN % 150 === 0) { out.debrief = GuideDebrief.view(_debrief); _dbSentRev = _debrief.rev; }
+      if (_debrief.rev !== _dbSentRev || _dbSendN % 20 === 0) { out.debrief = GuideDebrief.view(_debrief); _dbSentRev = _debrief.rev; }
       else out.debriefRev = _debrief.rev;
     }
     // Expose tracker-init history on _debug for capture
