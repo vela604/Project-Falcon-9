@@ -766,11 +766,13 @@ members.forEach(m => {
   // Stack payload mass — guidance needs it to include cargo in its own
   // COM computation once the fairing is on.
   let stackPayloadMass = 0;
+  let stackPayloadInfo = null;      // name/size of the cargo: used by the mission debrief (orbit-decay estimate)
   if (typeof getActiveStack === 'function' && typeof getPayload === 'function') {
     const stk = getActiveStack();
     if (stk && stk.payloadId) {
       const pl = getPayload(stk.payloadId);
       if (pl && Number.isFinite(pl.mass)) stackPayloadMass = pl.mass;
+      if (pl) stackPayloadInfo = { name: pl.name || null, mass: pl.mass, width: pl.width, height: pl.height, dragCd: pl.dragCd };
     }
   }
   
@@ -786,6 +788,7 @@ return {
   types,
   memberDerived,
   stackPayloadMass,
+  stackPayloadInfo,
   derived,
   env: {
       EARTH_RADIUS: CONFIG.EARTH_RADIUS,

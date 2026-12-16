@@ -65,7 +65,7 @@ body{background:#000}
 <body>
 <div class="app" id="gmpApp" data-o="p">
 <header class="dk a"><div class="grp r" id="lay"></div>
-<div class="grp"><button class="pill" id="gbtn"><small>Guidance</small><span id="gname">Orbital Mission GNC-V1</span></button><button class="pill" id="ubtn"><small>Unit</small><span>m/s</span></button><button class="pill" id="vbtn">View</button></div>
+<div class="grp"><button class="pill" id="gbtn"><small>Guidance</small><span id="gname">Orbital Mission GNC-V1</span></button><button class="pill" id="ubtn"><small>Unit</small><span>m/s</span></button><button class="pill" id="vbtn">View</button><button class="pill" id="dbBtn" title="Mission debrief: per-phase results"><small>Results</small><span>Debrief</span></button></div>
 <div class="grp r"><button class="ib" id="fsb" aria-label="Full screen" title="Full screen (F)"><svg viewBox="0 0 24 24"><path d="M4 9V4h5v2H6v3zM15 4h5v5h-2V6h-3zM20 15v5h-5v-2h3v-3zM9 20H4v-5h2v3h3z"/></svg></button><button class="ib" id="hbtn" aria-label="Keyboard shortcuts" title="Shortcuts (?)"><svg viewBox="0 0 24 24"><path d="M11 17h2v2h-2zM12 4a4.5 4.5 0 0 0-4.5 4.5h2a2.5 2.5 0 1 1 3.8 2.1c-1.2.8-1.8 1.4-1.8 3.4h2c0-1.3.4-1.6 1.2-2.1A4.5 4.5 0 0 0 12 4z"/></svg></button></div></header>
 <main class="panes" id="panes" data-n="3"></main>
 <footer class="dk b"><div class="clk"><small>Mission time</small><b id="clock">T+ 00:00.0</b></div>
@@ -843,6 +843,7 @@ body{background:#000}
 <script src="js/simJs/guidance/derivation.js"></script>
 <script src="js/simJs/guidance/guidercs.js"></script>
 <script src="js/simJs/guidance/guidance-blocks.js"></script>
+<script src="js/simJs/guidance/guidance-debrief.js"></script>
 <script src="js/simJs/guidance/guidance.js"></script>
 
 <!-- 4. View / UI -->
@@ -855,6 +856,7 @@ body{background:#000}
  <script src="js/simJs/view/telemetry.js"></script>
 <script src="js/simJs/view/lighting.js"></script>
 <script src="js/simJs/view/fastForward.js"></script>
+<script src="js/simJs/view/debriefPanel.js"></script>
 <script src="js/simJs/main.js"></script>
   
 <script>

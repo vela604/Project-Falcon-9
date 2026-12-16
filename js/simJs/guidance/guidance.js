@@ -90,6 +90,7 @@ const Guidance = (function () {
     if (_activeGuide === 'orbitalMissionGNCV1' && typeof _lbState !== 'undefined' && _lbState && _lbState.rtlsBlock) {
       try {
         const _bst = _lbState.rtlsBlock.getState();
+        _dbRtlsPhaseNow = (_bst && _bst.st && _bst.st.phase) || null;
         const _bpLog = (_bst && _bst.st && _bst.st.phaseLog) ? _bst.st.phaseLog : null;
         if (_bpLog) {
           const _fuelNow = _snapMemberFuel(_lastRawSnapshot || _lastMeasuredSnapshot);
@@ -121,6 +122,7 @@ const Guidance = (function () {
       const g = GUIDES[_activeGuide];
       const st = typeof g.getStatus === "function" ? g.getStatus() : null;
       const ph = st && st.phase;
+      _dbMainPhaseNow = ph || null;
       if (ph && ph !== _lastSeenPhase) {
         const nowT = _lastSimTime;
         const fuelNow = _snapMemberFuel(_lastRawSnapshot || _lastMeasuredSnapshot);
@@ -134,6 +136,7 @@ const Guidance = (function () {
         _phaseLog[ph] = { startT: nowT, endT: null, fuelStart: fuelNow, fuelEnd: null, fuelDelta: null, bodyTag: (function() { const map = GUIDE_PHASE_DISPLAY[_activeGuide] || {}; const d = (ph in map) ? map[ph] : ph; return (d === null) ? '?' : _phaseBodyTag(d); })() };
       }
     }
+    _debriefDrive(_lastRawSnapshot || _lastMeasuredSnapshot);
   }
 
   // ============================================================
@@ -331,6 +334,7 @@ const GUIDE_PHASE_SEQUENCES = {
       _liftoffFired = false;
       _landingBurnFired = false;
       _maxQFired = false;
+      if (typeof GuideDebrief !== 'undefined') { _debrief = GuideDebrief.create(); _dbSentRev = -1; _dbMainPhaseNow = null; _dbRtlsPhaseNow = null; }
     }
     if (typeof GUIDES[name].start === "function") {
       try {
@@ -371,6 +375,9 @@ function logEvent(name, t, extra) {
     }
   }
   _eventLog.push(_entry);
+  if (_debrief && typeof GuideDebrief !== 'undefined') {
+    GuideDebrief.mark(_debrief, name, _entry.t, extra, _lastRawSnapshot || _lastMeasuredSnapshot, _dbCtx());
+  }
 }
 
 // Skin equilibrium temperature. Prefers environment.js's version when
@@ -381,6 +388,80 @@ function logEvent(name, t, extra) {
 // ---- Per-body telemetry tracking (peaks + discrete crossings) ----
 let _bodyTrackState = {};
 let _peakTracker = {};
+
+// ---- Mission debrief recorder (see guidance-debrief.js) ---------------------
+let _debrief = (typeof GuideDebrief !== 'undefined') ? GuideDebrief.create() : null;
+let _dbMainPhaseNow = null, _dbRtlsPhaseNow = null, _dbSentRev = -1, _dbSendN = 0;
+
+// Target apsides live somewhere inside the (nested) guide config; find them once per phase change.
+function _dbReadTargets() {
+  try {
+    const cfg = _activeGuide ? getGuideConfig(_activeGuide) : null;
+    let a1, a2;
+    const walk = (o, d) => {
+      if (!o || typeof o !== 'object' || d > 4) return;
+      for (const k in o) {
+        if (k === 'TARGET_APSIDE1_ALT_KM' && Number.isFinite(o[k])) a1 = o[k];
+        else if (k === 'TARGET_APSIDE2_ALT_KM' && Number.isFinite(o[k])) a2 = o[k];
+        else if (o[k] && typeof o[k] === 'object') walk(o[k], d + 1);
+      }
+    };
+    walk(cfg, 0);
+    if (!Number.isFinite(a1) && !Number.isFinite(a2)) return null;
+    if (!Number.isFinite(a1)) a1 = a2; if (!Number.isFinite(a2)) a2 = a1;
+    return { apoKm: Math.max(a1, a2), periKm: Math.min(a1, a2) };
+  } catch (e) { return null; }
+}
+const _dbCtxObj = {
+  env: null, stageIdx: 0, boosterIdx: -1, targets: null,
+  derive: (snap, idx) => Derivation.derive(snap, idx),
+  pad: () => (_activeGuide === 'orbitalMissionGNCV1' ? _lbResolveTargetPad() : null),
+  // booster-track phases only apply once the booster is its own body; before separation the stack follows the main track
+  phaseFor: (idx, role) => {
+    const D = _debrief;
+    if (!D || !D.curPhase) return null;
+    const sep = D.marks.some((m) => m.name === 'STAGE_SEPARATION');
+    return (role === 'booster' && sep ? D.curPhase.rtls || D.curPhase.main : D.curPhase.main) || null;
+  },
+};
+function _dbCtx() {
+  const c = _dbCtxObj;
+  c.env = (typeof Derivation !== 'undefined' && Derivation.getEnv) ? Derivation.getEnv() : null;
+  c.stageIdx = 0; c.boosterIdx = -1;
+  try {
+    if (_activeGuide === 'orbitalMissionGNCV1' && _lbState) {
+      if (_lbState.stageIdx >= 0) c.stageIdx = _lbState.stageIdx;
+      if (_lbState.boosterIdx >= 0) c.boosterIdx = _lbState.boosterIdx;
+    } else if (_activeGuide === 'leoInsertionV3' && _v3State && _v3State.stageIdx >= 0) {
+      c.stageIdx = _v3State.stageIdx;
+    }
+  } catch (e) {}
+  c.targets = _debrief && _debrief.meta ? _debrief.meta.targets || null : null;
+  return c;
+}
+// Called once per snapshot after guidance ticked: feeds the recorder and logs phase boundaries.
+function _debriefDrive(snap) {
+  if (!_debrief || typeof GuideDebrief === 'undefined' || !snap || !Array.isArray(snap.bodies)) return;
+  try {
+    const ctx = _dbCtx();
+    if (!ctx.env) return;
+    const D = _debrief, T = snap.simTime;
+    if (D.meta.guide !== _activeGuide) { D.meta.guide = _activeGuide; D.rev++; }
+    if (!D.meta.targets) { D.meta.targets = _dbReadTargets(); ctx.targets = D.meta.targets; }
+    const bodyMain = (ph) => ((ph === 'ASCENT' || ph === 'MECO_SPOOL') ? 0 : ctx.stageIdx);
+    const bodyRtls = ctx.boosterIdx >= 0 ? ctx.boosterIdx : 0;
+    if (_dbMainPhaseNow && _dbMainPhaseNow !== D.curPhase.main) {
+      const prev = D.curPhase.main || null;
+      GuideDebrief.phaseChange(D, 'main', prev, _dbMainPhaseNow, T, bodyMain(_dbMainPhaseNow), prev ? bodyMain(prev) : null, snap, ctx);
+      const tg = _dbReadTargets(); if (tg) { D.meta.targets = tg; ctx.targets = tg; }
+    }
+    if (_dbRtlsPhaseNow && _dbRtlsPhaseNow !== D.curPhase.rtls) {
+      const prev = D.curPhase.rtls || null;
+      GuideDebrief.phaseChange(D, 'rtls', prev, _dbRtlsPhaseNow, T, bodyRtls, bodyRtls, snap, ctx);
+    }
+    GuideDebrief.tick(D, snap, ctx);
+  } catch (e) { /* the recorder must never disturb guidance */ }
+}
 let _liftoffFired = false;
 let _landingBurnFired = false;
 let _maxQFired = false;
@@ -734,6 +815,11 @@ function setActiveGuide(name) {
     if (typeof g.getStatus === "function") Object.assign(out, g.getStatus());
     out.events = _eventLog.slice();
     out.runResult = _computeRunResult();
+    if (_debrief && typeof GuideDebrief !== 'undefined') {
+      _dbSendN++;
+      if (_debrief.rev !== _dbSentRev || _dbSendN % 150 === 0) { out.debrief = GuideDebrief.view(_debrief); _dbSentRev = _debrief.rev; }
+      else out.debriefRev = _debrief.rev;
+    }
     // Expose tracker-init history on _debug for capture
     try {
       if (!out._debug) out._debug = {};
@@ -790,6 +876,7 @@ function setActiveGuide(name) {
       });
       out.phaseLog = JSON.parse(JSON.stringify(_phaseLog || {}));
       out.eventLog = _eventLog.slice();
+      if (_debrief && typeof GuideDebrief !== 'undefined') out.debrief = GuideDebrief.exportState(_debrief);
       out.peakTracker = JSON.parse(JSON.stringify(_peakTracker));
       out.bodyTrackState = JSON.parse(JSON.stringify(_bodyTrackState));
 out.lastSeenPhase = _lastSeenPhase;
@@ -892,6 +979,7 @@ function importGuideState(data) {
       if (data.liftoffFired !== undefined) _liftoffFired = !!data.liftoffFired;
       if (data.landingBurnFired !== undefined) _landingBurnFired = !!data.landingBurnFired;
       if (data.maxQFired !== undefined) _maxQFired = !!data.maxQFired;
+      if (data.debrief && typeof GuideDebrief !== 'undefined') { _debrief = GuideDebrief.restoreState(data.debrief); _dbSentRev = -1; }
       if (data.lastSeenPhase !== undefined) _lastSeenPhase = data.lastSeenPhase;
       if (data.guideStartT !== undefined) _guideStartT = data.guideStartT;
       if (data.lastSimTime !== undefined) _lastSimTime = data.lastSimTime;
