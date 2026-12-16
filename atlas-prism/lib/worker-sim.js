@@ -125,7 +125,7 @@ function getCH(bias, chCapS) {
   if (_chCache.snap && _chCache.sa === _saSnapshot && _chCache.bias === bias) return { ok: true, snap: _chCache.snap, eCoast: _chCache.eCoast, cached: true };
   restoreSnap(_saSnapshot, bias, null);
   let eCoast = NaN, ok = false;
-  for (let i = 0, n = Math.ceil((chCapS || 4000) / CONFIG.DT); i < n; i++) {
+  for (let i = 0, n = Math.ceil((chCapS || 25000) / CONFIG.DT); i < n; i++) {
     if (state.halted) break;
     TunerEngine.tick(CONFIG.DT);
     const gs = Guidance.getGuideStatus();
@@ -711,7 +711,7 @@ self.onmessage = async (e) => {
         const t0 = performance.now(), Q = TunerConfig.quanta, bias = payload.bias, altKm = payload.altKm != null ? payload.altKm : 320;
         const tg = { targetAltKm: altKm, targetApoKm: payload.altApoKm != null ? payload.altApoKm : altKm, targetPeriKm: payload.altPeriKm != null ? payload.altPeriKm : altKm };
         emit('lead', 'run to COAST_HOLD…');
-        const chr = getCH(bias, payload.chCapS || 4000);
+        const chr = getCH(bias, payload.chCapS || 25000);
         if (!chr.ok) { result = { ok: false, reason: chr.reason }; }
         else {
           emit('lead', chr.cached ? 'CH cached, ready' : 'CH ready t=' + chr.snap.simTime.toFixed(1));
@@ -737,7 +737,7 @@ self.onmessage = async (e) => {
         emit('lab', 'restore SA + run to COAST_HOLD…');
         restoreSnap(_saSnapshot, bias, null);
         let okCH = false;
-        for (let i = 0, n = Math.ceil((payload.chCapS || 4000) / CONFIG.DT); i < n; i++) {
+        for (let i = 0, n = Math.ceil((payload.chCapS || 25000) / CONFIG.DT); i < n; i++) {
           if (state.halted) break;
           TunerEngine.tick(CONFIG.DT);
           const g = Guidance.getGuideStatus();
@@ -850,7 +850,7 @@ self.onmessage = async (e) => {
         // (inline loop so we can snag eCoast when COAST_WAIT is entered — needed by SERENO FLUX table)
         emit('probe', tag + ' restore+runToCH');
         const _pc0 = performance.now(), _pk0 = _tk;
-        const _chCapS = payload.chCapS || 4000;
+        const _chCapS = payload.chCapS || 25000;
         const _chr = getCH(newBias, _chCapS);   // cached per worker for same SA + bias
         const okCH = _chr.ok, eCoastAtCW = _chr.eCoast;
         _P.ch += performance.now() - _pc0; _P.chT += _tk - _pk0;
