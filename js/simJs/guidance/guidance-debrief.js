@@ -476,8 +476,8 @@ const GuideDebrief = (function () {
           const S = D.series[i] || (D.series[i] = { dt: 2, rows: [] });
           const last = S.rows.length ? S.rows[S.rows.length - 1][0] : -Infinity;
           if (!landingBurn || T - last >= LAND_ROW_DT - 1e-6) {
-            // [t s, alt m, speed m/s, downrange km, throttle 0..1, vertical speed m/s, thrust N, mass flow kg/s]
-            S.rows.push([_round(T, 3), _round(k.alt, 3), _round(k.vEf, 4), _round(Rs * _wrapPi(k.phi - ph0) / 1000, 3), _round(eng.FmaxOn > 0 ? eng.frac : 0, 4), _round(k.vr, 4), _round(eng.thrust, 0), _round(eng.mdot, 2)]);
+            // [t s, alt m, speed m/s, downrange km, throttle 0..1, vertical speed m/s, thrust N, mass flow kg/s, tilt deg, horizontal speed m/s]
+            S.rows.push([_round(T, 3), _round(k.alt, 3), _round(k.vEf, 4), _round(Rs * _wrapPi(k.phi - ph0) / 1000, 3), _round(eng.FmaxOn > 0 ? eng.frac : 0, 4), _round(k.vr, 4), _round(eng.thrust, 0), _round(eng.mdot, 2), _round(k.tilt, 4), _round(k.vtEf, 4)]);
             trk.sNext = T + ((k.alt < 8000 && k.vr < 0) ? Math.min(0.5, S.dt) : (eng.FmaxOn > 0 ? Math.min(1, S.dt) : S.dt));   // dense during burns and the final descent
             if (S.rows.length > SERIES_CAP) { S.rows = S.rows.filter((_, n) => n % 2 === 0); S.dt *= 2; }
           }

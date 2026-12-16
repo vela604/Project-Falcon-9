@@ -429,9 +429,12 @@
       const endMarks = [{ x: tc - T0(), label: 'touchdown', keep: true }].concat(has(off) ? [{ x: off - T0(), label: 'engine off', keep: true }] : []);
       o += grid2(
         chart({ title: 'Final descent — altitude and vertical speed', xlab: 'T+ (s)', ylab: 'm', y2lab: 'm/s', series: [{ pts: pts(rows, 0, 0, t0, t1, (r) => r[0] - T0(), (r) => r[1]), cls: 's1', area: true, label: 'altitude' }, { pts: pts(rows, 0, 0, t0, t1, (r) => r[0] - T0(), (r) => r[5]), cls: 's2', axis: 2, label: 'vertical speed' }], bands: lbBands, marks: evMarks([['LANDING_BURN', 'ignition'], ['LEGS_DEPLOY', 'legs']], t0, t1).concat(endMarks) }),
-        chart({ title: 'Landing burn throttle (running engines)', xlab: 'T+ (s)', ylab: '%', series: [{ pts: pts(rows, 0, 0, t0, t1, (r) => r[0] - T0(), (r) => r[4] * 100), cls: 's3', area: true }], ymin: 0, ymax: 105, bands: lbBands, marks: endMarks }));
-      // close-up of the last moments: on the full chart the spool-down is only a few pixels wide
-      if (has(off)) o += chart({ title: 'Touchdown → engine off — thrust and mass flow', xlab: 'T+ (s)', ylab: 'kN', y2lab: 'kg/s', series: [{ pts: pts(rows, 0, 0, tc - 1, off + 0.5, (r) => r[0] - T0(), (r) => r[6] / 1000), cls: 's3', area: true, label: 'thrust' }, { pts: pts(rows, 0, 0, tc - 1, off + 0.5, (r) => r[0] - T0(), (r) => r[7]), cls: 's2', axis: 2, label: 'mass flow' }], ymin: 0, y2min: 0, marks: endMarks });
+        chart({ title: 'Final descent — tilt and horizontal speed', xlab: 'T+ (s)', ylab: '°', y2lab: 'm/s', series: [{ pts: pts(rows, 0, 0, t0, t1, (r) => r[0] - T0(), (r) => r[8]), cls: 's3', label: 'tilt' }, { pts: pts(rows, 0, 0, t0, t1, (r) => r[0] - T0(), (r) => r[9]), cls: 's2', axis: 2, label: 'horizontal speed (east +)' }], bands: lbBands, marks: endMarks }));
+      // the whole landing burn, ignition → thrust and mass flow zero
+      if (has(off)) {
+        const b0 = lb[0].tStart, burnMarks = [{ x: b0 - T0(), label: 'ignition', keep: true }].concat(endMarks);
+        o += chart({ title: 'Landing burn, ignition → engine off — thrust and mass flow', xlab: 'T+ (s)', ylab: 'kN', y2lab: 'kg/s', series: [{ pts: pts(rows, 0, 0, b0 - 0.5, off + 0.5, (r) => r[0] - T0(), (r) => r[6] / 1000), cls: 's3', area: true, label: 'thrust' }, { pts: pts(rows, 0, 0, b0 - 0.5, off + 0.5, (r) => r[0] - T0(), (r) => r[7]), cls: 's2', axis: 2, label: 'mass flow' }], ymin: 0, y2min: 0, marks: burnMarks });
+      }
       lb.forEach((s) => { o += burnCard(s, 'Landing burn'); });
       const b = po && po.cum;
       o += card('Touchdown detail', kvs([
