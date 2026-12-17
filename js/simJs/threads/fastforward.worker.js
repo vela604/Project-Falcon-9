@@ -66,15 +66,15 @@ importScripts(
   '../core/environment.js?v=20241117-29',
   '../core/vehicle.js?v=20241117-29',
   '../core/rcs.js?v=20241117-29',
-  '../core/physics.js?v=20241117-29',
+  '../core/physics.js?v=ffx1',
   '../core/collision.js?v=20241117-29',
   '../core/stateBuffer.js?v=20241117-29',
   '../guidance/imu.js?v=20241117-29',
   '../guidance/derivation.js?v=20241117-29',
   '../guidance/guidercs.js?v=20241117-29',
-  '../guidance/guidance-blocks.js?v=20241117-29',
+  '../guidance/guidance-blocks.js?v=ffx1',
   '../guidance/guidance-debrief.js?v=dbf6',
-  '../guidance/guidance.js?v=dbf6'
+  '../guidance/guidance.js?v=ffx1'
 );
     // [FF-BOOT] — confirm CONFIG.LANDING_PADS loaded from importScripts.
     // N=3 for fresh boot (LZ-1/2/3 defaults). Run-handler then overwrites
@@ -132,6 +132,7 @@ state.bodies = msg.fullState.bodies;
     state.activeBodyIndex = msg.fullState.activeBodyIndex;
     state.simTime = msg.fullState.simTime;
     state.halted = !!msg.fullState.halted;
+    importPendingSequences(msg.fullState.pendingSequences);
     
     // ===== FF_DEBUG_BLOCK (auto-added) =====
     if (msg.tickDebug === false) {
@@ -366,7 +367,8 @@ self.postMessage({
     activeBodyIndex: state.activeBodyIndex,
     simTime: state.simTime,
     halted: !!state.halted,
-   configLandingPads: JSON.parse(JSON.stringify(CONFIG.LANDING_PADS || [])), },
+   configLandingPads: JSON.parse(JSON.stringify(CONFIG.LANDING_PADS || [])),
+    pendingSequences: exportPendingSequences(), },
     guidanceState: (typeof Guidance !== 'undefined' && Guidance.exportGuideState)
     ? Guidance.exportGuideState() : null,
 }) // donePayloadIncludesPads;

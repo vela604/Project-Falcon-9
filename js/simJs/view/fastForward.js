@@ -485,6 +485,7 @@ try {
         simTime: physData.simTime,
         halted: !!physData.halted,
         configLandingPads: physData.configLandingPads,
+        pendingSequences: physData.pendingSequences,
       },
       guidanceState: guideData,
       stackData: stackData,
@@ -539,6 +540,7 @@ try {
     simTime: result.fullState.simTime,
     activeBodyIndex: result.fullState.activeBodyIndex,
     halted: result.fullState.halted,
+    pendingSequences: result.fullState.pendingSequences,
   });
   
   if (result.guidanceState && typeof GuidanceBridge !== 'undefined') {

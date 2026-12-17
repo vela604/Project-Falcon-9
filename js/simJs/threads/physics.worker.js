@@ -126,7 +126,7 @@ self.onmessage = (e) => {
         '../core/environment.js?v=1794753004879',
         '../core/vehicle.js?v=1794753004879',
         '../core/rcs.js?v=1794753004879',
-        '../core/physics.js?v=1794753004879',
+        '../core/physics.js?v=ffx1',
         '../core/collision.js?v=1794753004879',
         '../core/stateBuffer.js?v=1794753004879'
       );
@@ -905,6 +905,7 @@ case 'pauseAndCapture': {
       // → after replaceState, physics resumes from wrong state → ~19 m
       // eastward LB landing offset (Run A vs Run C in user test).
       configLandingPads: JSON.parse(JSON.stringify(CONFIG.LANDING_PADS || [])),
+      pendingSequences: exportPendingSequences(),
     });
     self.postMessage({ type: 'pausedState', data: clone });
   } catch (e) {
@@ -924,6 +925,7 @@ case 'captureFullState': {
       // Same rationale as pauseAndCapture — FF worker needs the runtime
       // pad set or ASDS lands on sea level instead of deck.
       configLandingPads: JSON.parse(JSON.stringify(CONFIG.LANDING_PADS || [])),
+      pendingSequences: exportPendingSequences(),
     });
     self.postMessage({ type: 'fullState', data: clone });
   } catch (e) {
@@ -943,8 +945,7 @@ case 'replaceState': {
   state.simTime = Number.isFinite(msg.simTime) ? msg.simTime : state.simTime;
   state.halted = !!msg.halted;
   state.bodies.forEach(b => { if (!b.pwmClocks) b.pwmClocks = {}; });
-  pendingSeparate = null;
-  pendingRelease = null;
+  importPendingSequences(msg.pendingSequences);   // a separation / release still waiting for spool-down continues
   self.postMessage({ type: 'replaceStateAck' }); // ← naya ack
   break;
 }

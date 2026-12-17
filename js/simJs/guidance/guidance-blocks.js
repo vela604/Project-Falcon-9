@@ -5964,11 +5964,13 @@ const rcsNow = Number.isFinite(_st.lastRcsTorque) ? _st.lastRcsTorque : 0;
             st: JSON.parse(JSON.stringify(_st)),
           };
         },
-        setState(s) {
+        setState(s, fns) {
           if (!s) return;
           _bodyIdx = Number.isInteger(s.bodyIdx) ? s.bodyIdx : null;
           _constants = s.constants ? JSON.parse(JSON.stringify(s.constants)) : null;
           _missionCtx = s.missionCtx ? JSON.parse(JSON.stringify(s.missionCtx)) : {};
+          // handles with functions (pusher) come back from JSON as plain data: put the functions on again
+          if (fns && fns.pusher && _missionCtx.pusher) Object.assign(_missionCtx.pusher, fns.pusher);
           _done = !!s.done;
           _result = s.result ? JSON.parse(JSON.stringify(s.result)) : null;
           if (s.st) Object.assign(_st, s.st);

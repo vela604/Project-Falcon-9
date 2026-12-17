@@ -72,6 +72,20 @@ let pendingSeparate = null; // { bodyId, requestedAt } or null
 // Emergency eject deliberately BYPASSES this — that path is a "save the
 // cargo no matter what" flow and cannot afford a 1.2 s spool-down wait.
 let pendingRelease = null; // { bodyId, requestedAt, emergency, kick } or null
+
+// Both sequences above are part of the flight state even though they live outside `state`: guidance has already
+// issued its command and will not repeat it. Any code that moves the simulation to another thread (fast-forward)
+// must carry them along, or a hand-over during spool-down silently loses the separation / release.
+function exportPendingSequences() {
+  return {
+    separate: pendingSeparate ? Object.assign({}, pendingSeparate) : null,
+    release: pendingRelease ? Object.assign({}, pendingRelease) : null,
+  };
+}
+function importPendingSequences(p) {
+  pendingSeparate = (p && p.separate) ? Object.assign({}, p.separate) : null;
+  pendingRelease = (p && p.release) ? Object.assign({}, p.release) : null;
+}
 // A2 CLEANUP: computeEngineParamsForRecord(rec) removed — verified zero
 // callers anywhere in the codebase.
 

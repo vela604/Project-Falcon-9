@@ -1040,7 +1040,7 @@ if (data.lbSuicideBlock) {
 }
 if (data.lbRtlsBlock) {
   if (!_lbState.rtlsBlock) _lbState.rtlsBlock = FUNDAMENTAL_BLOCKS.returnHomeV3.createInstance();
-  _lbState.rtlsBlock.setState(data.lbRtlsBlock);
+  _lbState.rtlsBlock.setState(data.lbRtlsBlock, { pusher: _lbPusherFns(data.lbRtlsBlock.bodyIdx) });
 }
     } catch (e) {
       console.warn("[guidance] importGuideState failed", e);
@@ -1735,6 +1735,15 @@ mission: { TARGET_LANDING_PAD: 'LZ-1' },
 // Pad id comes from _lbConfig.mission.TARGET_LANDING_PAD. Position = Earth-fixed angle
 // (launch-site angle + arcOffsetM / R, + = east). Uses env.LANDING_PADS if the boot handoff
 // carries it; otherwise falls back to a table mirroring config.js CONFIG.LANDING_PADS.
+// The booster pusher handle given to returnHomeV3. Its two functions cannot survive a JSON state copy, so
+// they are built here and re-attached by importGuideState after a fast-forward.
+function _lbPusherFns(bIdx) {
+  return {
+    isOn: function () { return _lbState.pusherTorqueFired; },
+    set: function (a, w) { _lbState.pusherTorqueFired = (a !== 0 && w > 0); send(cmdPusherTorque(a, w, bIdx)); },
+  };
+}
+
 const _LB_FALLBACK_PADS = [
   { id: 'LZ-1', arcOffsetM: 400 },
   { id: 'LZ-2', arcOffsetM: 700 },
@@ -2344,12 +2353,10 @@ function _landbackTick(snapshot) {
     _lbState.rtlsBlock = FUNDAMENTAL_BLOCKS.returnHomeV3.createInstance();
     _lbState.rtlsBlock.start(_lbConfig.rtls, bIdx, {
       targetPad: _lbResolveTargetPad(),
-      pusher: {
+      pusher: Object.assign({
         alphaRad: (Number.isFinite(_rt.FLIP_PUSHER_ANG_ACCEL_DEG_S2) ? _rt.FLIP_PUSHER_ANG_ACCEL_DEG_S2 : _sp.BOOSTER_SEP_ANG_ACCEL_DEG_S2) * Math.PI / 180,
         capRad: (Number.isFinite(_rt.FLIP_PUSHER_MAX_OMEGA_DEG_S) ? _rt.FLIP_PUSHER_MAX_OMEGA_DEG_S : _sp.BOOSTER_SEP_TARGET_OMEGA_DEG_S) * Math.PI / 180,
-        isOn: function () { return _lbState.pusherTorqueFired; },
-        set: function (a, w) { _lbState.pusherTorqueFired = (a !== 0 && w > 0); send(cmdPusherTorque(a, w, bIdx)); },
-      },
+      }, _lbPusherFns(bIdx)),
     });
     console.log('[orbitalMissionGNCV1] booster -> returnHomeV3 at t=' + simT.toFixed(2));
 
