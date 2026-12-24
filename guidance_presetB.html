@@ -861,6 +861,7 @@ a.back:hover{box-shadow:0 6px 24px rgba(111,176,255,.35)}
     <span class="lbl">Backup:</span>
     <button class="btn" id="btnBackupExport">Export All (Presets + Records)</button>
     <button class="btn" id="btnBackupImport">Import Backup (Presets + Records)…</button>
+    <button class="btn" id="btnBackupUndo" title="Undo the last import / edit / delete">Undo last change</button>
     <div class="spacer"></div>
     <span class="lbl" id="backupStatus"></span>
   </div>
@@ -1001,17 +1002,21 @@ a.back:hover{box-shadow:0 6px 24px rgba(111,176,255,.35)}
     </div>
     <div class="modal-body">
       <div style="font-size:12.5px;color:var(--dim);line-height:1.55;margin-bottom:10px;">
-        Paste a full-backup JSON. This will <strong style="color:var(--danger)">replace all your user presets</strong>.
-        Records (if present in the file) are <strong>merged</strong> with existing — same-comboKey records overwrite, new ones append.
-        Missing or invalid preset constants fall back to code defaults — the import is lenient by design.
+        Paste a backup, a list of presets, or a single preset. Presets are <strong>merged</strong> into your list:
+        same id = updated, new = added, everything else stays. Ids are kept, so recorded missions keep their link.
+        Records (if present) are merged by comboKey too.
+        Missing or invalid constants fall back to code defaults, and every adjustment is listed afterwards.
       </div>
+      <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;margin-bottom:8px;color:var(--danger);">
+        <input type="checkbox" id="backupReplaceAll"> Replace all my user presets instead of merging
+      </label>
       <textarea class="field-textarea" id="backupImportText" rows="12" spellcheck="false"
         placeholder='{ "version": 1, "presets": [ ... ] }'></textarea>
       <div class="modal-error" id="backupImportError" style="display:none;"></div>
     </div>
     <div class="modal-footer">
       <button class="btn" id="backupImportCancel">Cancel</button>
-      <button class="btn btn-danger" id="backupImportConfirm">Replace &amp; Import</button>
+      <button class="btn btn-accent" id="backupImportConfirm">Import</button>
     </div>
   </div>
 </div>
@@ -1994,9 +1999,9 @@ function pickTarget() {
 </script>
 
 <script src="js/guideConfigDefaults.js"></script>
-<script src="js/guidancePresets.js"></script>
+<script src="js/guidancePresets.js?v=pio1"></script>
 <script src="js/missionRecords.js"></script>
 <script src="js/guideConstantDescriptions.js"></script>
-<script src="js/guidancePresetsPage.js"></script>
+<script src="js/guidancePresetsPage.js?v=pio1"></script>
 </body>
 </html>

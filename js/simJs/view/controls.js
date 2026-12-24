@@ -2159,6 +2159,16 @@ let _renderToken = 0; // async guard for rapid guide switches
   // Helpers
   // ----------------------------------------------------------------
   function clone(v) { return JSON.parse(JSON.stringify(v)); }
+  // Key-order independent copy, for comparing two constants bags.
+  function _stableKeys(v) {
+    if (Array.isArray(v)) return v.map(_stableKeys);
+    if (v && typeof v === 'object') {
+      const o = {};
+      Object.keys(v).sort().forEach(k => { o[k] = _stableKeys(v[k]); });
+      return o;
+    }
+    return v;
+  }
 
   // Bottom-center toast, self-created on first use.
   let _toastEl = null, _toastTimer = null;
@@ -2172,6 +2182,39 @@ let _renderToken = 0; // async guard for rapid guide switches
     _toastEl.classList.add('show');
     if (_toastTimer) clearTimeout(_toastTimer);
     _toastTimer = setTimeout(() => _toastEl.classList.remove('show'), 2800);
+  }
+
+  // Report / error box under the Paste and Save panels. kind: 'error' | 'ok' | 'warn'.
+  function showNote(el, text, kind) {
+    el.textContent = text;
+    el.style.display = '';
+    if (kind === 'error') {
+      el.style.background = ''; el.style.borderColor = ''; el.style.color = '';
+    } else {
+      const c = kind === 'ok' ? '#5fd08a' : '#f0b429';
+      el.style.background = 'rgba(95,208,138,0.08)';
+      el.style.borderColor = c; el.style.color = c;
+      if (kind === 'warn') el.style.background = 'rgba(240,180,41,0.08)';
+    }
+  }
+
+  // Clipboard write that still works on pages where navigator.clipboard is
+  // missing or refuses (non-secure context, permissions).
+  function copyText(text, okMsg) {
+    const legacy = () => {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      let ok = false;
+      try { ok = document.execCommand('copy'); } catch (e) {}
+      document.body.removeChild(ta);
+      toast(ok ? okMsg : 'Copy failed - select the text manually');
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(() => toast(okMsg), legacy);
+    } else legacy();
   }
 
   // Is the current guide active in the sim? (_guideActive is the same
@@ -2670,21 +2713,7 @@ guideSel.addEventListener('change', () => {
   btnExport.addEventListener('click', () => {
     const r = readCurrentValues();
     if (!r.ok) { toast('Invalid value at ' + r.path); return; }
-    const json = JSON.stringify(r.values, null, 2);
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(json).then(
-        () => toast('Copied constants JSON to clipboard'),
-        () => toast('Clipboard write failed')
-      );
-    } else {
-      const ta = document.createElement('textarea');
-      ta.value = json;
-      document.body.appendChild(ta);
-      ta.select();
-      try { document.execCommand('copy'); toast('Copied constants JSON'); }
-      catch (e) { toast('Copy failed'); }
-      document.body.removeChild(ta);
-    }
+    copyText(JSON.stringify(r.values, null, 2), 'Copied constants JSON to clipboard');
   });
 
   // Paste JSON sub-panel
@@ -2701,23 +2730,30 @@ guideSel.addEventListener('change', () => {
   });
   pasteConfirm.addEventListener('click', () => {
     if (!_referenceConstants) return;
-    let parsed;
-    try { parsed = JSON.parse(pasteText.value); }
-    catch (e) {
-      pasteErr.textContent = 'JSON parse error: ' + e.message;
-      pasteErr.style.display = '';
-      return;
+    // Smart import: repairs sloppy JSON, converts types, fills gaps from the
+    // defaults and tells exactly what it did. Rejects only when nothing
+    // usable is left - and then says why.
+    const res = smartImportConstants(pasteText.value, {
+      guideName: _activeGuide,
+      reference: _referenceConstants,
+    });
+    if (!res.ok) { showNote(pasteErr, res.error, 'error'); return; }
+    applyValuesToFields(res.constants);
+    if (res.meta && res.meta.name && res.meta.guideName === _activeGuide) {
+      // Pasted a whole preset record: remember its name for "Save as preset".
+      try { saveName.dataset.suggest = res.meta.name; } catch (e) {}
     }
-    const v = validateConstantsStrict(parsed, _referenceConstants);
-    if (!v.ok) {
-      pasteErr.textContent = 'Validation failed: ' + v.error;
-      pasteErr.style.display = '';
-      return;
+    const notes = (res.details || []).concat(res.notes || []);
+    if (notes.length) {
+      // Keep the panel open so the report can be read; fields are already filled.
+      showNote(pasteErr, res.summary + '\n- ' + notes.join('\n- '), 'warn');
+      console.warn('[gcm] paste report:', res);
+      toast('Fields filled - see the notes in the paste box (not applied yet)');
+    } else {
+      pasteErr.style.display = 'none';
+      pastePanel.style.display = 'none';
+      toast('Fields filled from pasted JSON (not applied yet)');
     }
-    pasteErr.style.display = 'none';
-    applyValuesToFields(parsed);
-    pastePanel.style.display = 'none';
-    toast('Fields filled from pasted JSON (not applied yet)');
   });
 
   // Save as preset sub-panel
@@ -2725,7 +2761,8 @@ guideSel.addEventListener('change', () => {
   savePanel.style.display = '';
   pastePanel.style.display = 'none';
   saveErr.style.display = 'none';
-  saveName.value = '';
+  saveName.value = saveName.dataset.suggest || '';
+  delete saveName.dataset.suggest;
   saveDesc.value = '';
   saveTags.value = '';
   // Show which stack this preset will be bound to (feedback — the user
@@ -2759,19 +2796,20 @@ guideSel.addEventListener('change', () => {
     if (!_referenceConstants) return;
     const name = saveName.value.trim();
     if (!name) {
-      saveErr.textContent = 'Name is required.';
-      saveErr.style.display = '';
+      showNote(saveErr, 'Name is required.', 'error');
+      return;
+    }
+    if (typeof isPresetNameTaken === 'function' && isPresetNameTaken(_activeGuide, name)) {
+      showNote(saveErr, 'A preset named "' + name + '" already exists for this guide. Pick another name (or delete the old one on the presets page).', 'error');
       return;
     }
     const r = readCurrentValues();
     if (!r.ok) {
-      saveErr.textContent = 'Invalid value at ' + r.path;
-      saveErr.style.display = '';
+      showNote(saveErr, 'Invalid value at ' + r.path + ' - enter a number.', 'error');
       return;
     }
     if (typeof addUserPreset !== 'function') {
-      saveErr.textContent = 'Preset storage unavailable.';
-      saveErr.style.display = '';
+      showNote(saveErr, 'Preset storage unavailable.', 'error');
       return;
     }
     let stackId = '', stackName = '', stackType = '';
@@ -2797,8 +2835,7 @@ const rec = addUserPreset({
   constants: r.values,
 });
     if (!rec) {
-      saveErr.textContent = 'Save failed. See console.';
-      saveErr.style.display = '';
+      showNote(saveErr, 'Save failed: ' + ((typeof getPresetStorageError === 'function' && getPresetStorageError()) || 'unknown storage error') , 'error');
       return;
     }
     populatePresetDropdown(_activeGuide);
@@ -2820,6 +2857,17 @@ const rec = addUserPreset({
     try {
       const ok = await GuidanceBridge.setGuideConfig(_activeGuide, r.values);
       if (!ok) { toast('Apply failed — see console.'); return; }
+      // Mission records bind to the selected preset. If the fields were
+      // edited after choosing it, the run no longer IS that preset.
+      let _unbound = false;
+      if (window.__activePreset && typeof getPresetById === 'function') {
+        const ap = getPresetById(window.__activePreset.id);
+        const same = ap && ap.constants && typeof validateConstantsCompat === 'function' &&
+          JSON.stringify(_stableKeys(validateConstantsCompat(ap.constants, _referenceConstants).constants)) ===
+          JSON.stringify(_stableKeys(r.values));
+        if (!same) { window.__activePreset = null; presetSel.value = ''; _unbound = true; }
+      }
+      if (_unbound) { toast('Applied. Values differ from the chosen preset, so this run will not be recorded under it.'); return; }
       toast(isGuideActive()
         ? 'Applied. Takes effect on next Start.'
         : 'Applied.');

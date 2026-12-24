@@ -213,7 +213,7 @@
 <script src="js/simJs/guidance/guidance.js?v=1793941274960"></script>
 
 <script src="js/guideConfigDefaults.js?v=1793941274960"></script>
-<script src="js/guidancePresets.js?v=1793941274960"></script>
+<script src="js/guidancePresets.js?v=pio1"></script>
 <script src="js/guideConstantDescriptions.js?v=1793941274960"></script>
 
 <!-- Mission Records tester2 wire — single-thread Guidance (main scope, no
@@ -896,6 +896,35 @@ default: break;
     return 'apside1=' + v1 + ' apside2=' + v2 + ' km';
   }
 
+  // Detail lines from the smart importer (what was filled / converted / ignored).
+  function showPresetNotes(lines) {
+    let box = document.getElementById('presetNotes');
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'presetNotes';
+      box.style.cssText = 'margin-top:6px;font-size:11.5px;line-height:1.5;color:#f0b429;white-space:pre-wrap;';
+      presetStat.parentNode.appendChild(box);
+    }
+    box.textContent = (lines && lines.length) ? '- ' + lines.join('\n- ') : '';
+    box.style.display = (lines && lines.length) ? '' : 'none';
+  }
+
+  function copyTextWithFallback(text, okMsg) {
+    const legacy = () => {
+      const ta = document.createElement('textarea');
+      ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
+      let ok = false;
+      try { ok = document.execCommand('copy'); } catch (e) {}
+      document.body.removeChild(ta);
+      if (ok) presetStat.textContent = okMsg;
+      else window.prompt('Copy failed - copy this text manually:', text);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(() => { presetStat.textContent = okMsg; }, legacy);
+    } else legacy();
+  }
+
   function refreshPresets(guideName) {
     if (typeof getAllPresetsForGuide !== 'function') {
       presetSel.innerHTML = '<option value="">— presets unavailable —</option>';
@@ -929,6 +958,7 @@ default: break;
 
   $('presetLoadBtn').addEventListener('click', () => {
     const id = presetSel.value;
+    showPresetNotes(null);
     if (!id) { presetStat.textContent = 'Select a preset first.'; return; }
     const p = (typeof getPresetById === 'function') ? getPresetById(id) : null;
     if (!p || !p.constants) { presetStat.textContent = 'Preset not found.'; return; }
@@ -985,8 +1015,13 @@ presetStat.textContent = `Loaded "${p.name}".`;
   })();
   $('presetSaveBtn').addEventListener('click', () => {
     if (!currentGuide || !currentValues) return;
-    const name = prompt('Preset name:', 'Calibration run');
+    showPresetNotes(null);
+    const name = (prompt('Preset name:', 'Calibration run') || '').trim();
     if (!name) return;
+    if (typeof isPresetNameTaken === 'function' && isPresetNameTaken(currentGuide, name)) {
+      presetStat.textContent = 'A preset named "' + name + '" already exists for this guide - choose another name.';
+      return;
+    }
     const stack = (typeof getActiveStack === 'function') ? getActiveStack() : null;
     const rec = (typeof addUserPreset === 'function') ? addUserPreset({
       name,
@@ -1005,7 +1040,7 @@ presetStat.textContent = `Loaded "${p.name}".`;
       presetStat.textContent = `Saved "${rec.name}".`;
       if (rec.mecoTimeS != null) presetStat.textContent += ` (MECO t=${rec.mecoTimeS.toFixed(0)}s` + (rec.payloadDeployTimeS != null ? `, deploy t=${rec.payloadDeployTimeS.toFixed(0)}s` : "") + ")";
     } else {
-      presetStat.textContent = 'Save failed.';
+      presetStat.textContent = 'Save failed: ' + ((typeof getPresetStorageError === 'function' && getPresetStorageError()) || 'storage unavailable') + '';
     }
   });
 
@@ -1019,44 +1054,34 @@ presetStat.textContent = `Loaded "${p.name}".`;
       refreshPresets(currentGuide);
       presetStat.textContent = 'Deleted.';
     } else {
-      presetStat.textContent = 'Delete failed.';
+      presetStat.textContent = 'Delete failed: ' + ((typeof getPresetStorageError === 'function' && getPresetStorageError()) || 'unknown error');
     }
   });
 
   $('presetExportBtn').addEventListener('click', () => {
     if (!currentValues) return;
-    const json = JSON.stringify(currentValues, null, 2);
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(json).then(
-        () => { presetStat.textContent = 'Copied ' + Object.keys(currentValues).length + ' top-level keys.'; },
-        () => { presetStat.textContent = 'Clipboard write failed.'; }
-      );
-    }
+    showPresetNotes(null);
+    copyTextWithFallback(JSON.stringify(currentValues, null, 2),
+      'Copied ' + Object.keys(currentValues).length + ' top-level keys.');
   });
 
   $('presetImportBtn').addEventListener('click', () => {
-    const raw = prompt('Paste constants JSON:');
+    if (!currentGuide) { presetStat.textContent = 'Pick a guide first.'; return; }
+    const raw = prompt('Paste constants JSON (a preset or backup also works):');
     if (!raw) return;
-    let parsed;
-    try { parsed = JSON.parse(raw); } catch (e) {
-      presetStat.textContent = 'JSON parse error: ' + e.message;
-      return;
-    }
     const ref = (typeof getGuideDefaultPreset === 'function') ? getGuideDefaultPreset(currentGuide) : null;
-    // Compat for schema-drift tolerance (same rationale as preset load).
-    let _vals = parsed;
-    if (ref && typeof validateConstantsCompat === 'function') {
-      const v = validateConstantsCompat(parsed, ref.constants);
-      if (v.warnings && v.warnings.length)
-        console.warn('[gcm] compat fill on import:', v.warnings);
-      _vals = v.constants;
-    } else if (ref && typeof validateConstantsStrict === 'function') {
-      const v = validateConstantsStrict(parsed, ref.constants);
-      if (!v.ok) { presetStat.textContent = 'Validation failed: ' + v.error; return; }
-    }
-    currentValues = JSON.parse(JSON.stringify(_vals));
-renderConstants(currentGuide, { preserveValues: true });
-presetStat.textContent = 'Imported constants.';
+    // Smart import: repairs sloppy JSON, converts types, fills gaps from the
+    // defaults, and reports exactly what it did. Rejects with a reason only
+    // when nothing in the text matches this guide.
+    const res = smartImportConstants(raw, {
+      guideName: currentGuide,
+      reference: ref ? ref.constants : null,
+    });
+    if (!res.ok) { presetStat.textContent = 'Import failed: ' + res.error; showPresetNotes(null); return; }
+    currentValues = JSON.parse(JSON.stringify(res.constants));
+    renderConstants(currentGuide, { preserveValues: true });
+    presetStat.textContent = res.summary + '.';
+    showPresetNotes((res.details || []).concat(res.notes || []));
   });
 
   // ============================================================================

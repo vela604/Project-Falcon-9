@@ -110,6 +110,7 @@ function listAllStacks() {
   function renderStats() {
     const user = loadUserPresets();
     $('statTotalPresets').textContent = user.length;
+    if (typeof refreshBackupUi === 'function' && $('btnBackupUndo')) refreshBackupUi();
 
     const stacks = new Set();
     user.forEach(p => { if (p.stackName) stacks.add(p.stackName); });
@@ -400,7 +401,7 @@ card.innerHTML = `
   // ----------------------------------------------------------------
   function copyPreset(id) {
     const copy = duplicatePreset(id);
-    if (!copy) { toast('Copy failed'); return; }
+    if (!copy) { toast('Copy failed: ' + storageErr('storage unavailable')); return; }
     toast('Created "' + copy.name + '"');
     renderStats();
     renderSidebar();
@@ -419,8 +420,33 @@ card.innerHTML = `
       renderSidebar();
       renderMain();
     } else {
-      toast('Delete failed');
+      toast('Delete failed: ' + storageErr('unknown error'));
     }
+  }
+
+  // Report / error text for the modal. kind: 'error' | 'ok' | 'warn'.
+  function showNote(el, text, kind) {
+    el.textContent = text;
+    el.style.display = '';
+    if (kind === 'error') { el.style.background = ''; el.style.borderColor = ''; el.style.color = ''; return; }
+    const c = kind === 'ok' ? '#5fd08a' : '#f0b429';
+    el.style.background = kind === 'ok' ? 'rgba(95,208,138,.09)' : 'rgba(240,180,41,.09)';
+    el.style.borderColor = c; el.style.color = c;
+  }
+
+  function storageErr(fallback) {
+    return (typeof getPresetStorageError === 'function' && getPresetStorageError()) || fallback;
+  }
+
+  // Download fallback when the clipboard is unavailable or refuses.
+  function downloadText(text, filename) {
+    const blob = new Blob([text], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = filename;
+    document.body.appendChild(a); a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
   }
 
   // ----------------------------------------------------------------
@@ -620,7 +646,13 @@ function collectKnownStacks() {
       inp.type = 'number'; inp.step = 'any';
       inp.value = Number.isFinite(curVal) ? curVal : '';
       inp.dataset.path = path;
+      if (refVal === null) inp.placeholder = 'null';
       inp.addEventListener('input', () => {
+        if (refVal === null && inp.value.trim() === '') {
+          setByPath(_modalValues, path, null);     // blank = null = "use fallback"
+          inp.classList.remove('cf-invalid');
+          return;
+        }
         const v = parseFloat(inp.value);
         if (Number.isFinite(v)) {
           setByPath(_modalValues, path, v);
@@ -657,6 +689,7 @@ function collectKnownStacks() {
       const refVal = getByPath(_modalReference, path);
       if (typeof refVal === 'boolean') setByPath(out, path, !!inp.checked);
       else if (typeof refVal === 'string') setByPath(out, path, String(inp.value));
+      else if (refVal === null && inp.value.trim() === '') setByPath(out, path, null);
       else {
         const v = parseFloat(inp.value);
         if (!Number.isFinite(v)) return { ok: false, path };
@@ -698,28 +731,46 @@ function collectKnownStacks() {
   $('pmPasteCancel').addEventListener('click', () => {
     $('pmPasteWrap').style.display = 'none';
   });
+  // Switch the (unlocked) guide dropdown and rebuild the form from that
+  // guide's defaults. Used when pasted text clearly belongs to another guide.
+  function switchModalGuide(g) {
+    $('pmGuide').value = g;
+    _modalReference = getGuideDefaultPreset(g)?.constants || null;
+    _modalValues = _modalReference ? clone(_modalReference) : null;
+    renderModalFields();
+  }
+
   $('pmPasteConfirm').addEventListener('click', () => {
     if (!_modalReference) return;
-    let parsed;
-    try { parsed = JSON.parse($('pmPasteText').value); }
-    catch (e) {
-      $('pmError').textContent = 'JSON parse error: ' + e.message;
-      $('pmError').style.display = '';
-      return;
+    const raw = $('pmPasteText').value;
+    const live = allConfigurableGuides();
+    let res = smartImportConstants(raw, { guideName: $('pmGuide').value, reference: _modalReference });
+    let switchedTo = null;
+    // New preset: if the text is tagged for / looks like another guide, follow it.
+    if (!res.ok && !_editingPresetId) {
+      const target = res.guessedGuide;
+      if (target && live.indexOf(target) >= 0) {
+        const r2 = smartImportConstants(raw, { guideName: target, reference: getGuideDefaultPreset(target)?.constants });
+        if (r2.ok) { switchModalGuide(target); res = r2; switchedTo = target; }
+      }
     }
-    let v = validateConstantsStrict(parsed, _modalReference);
-    if (!v.ok && _editingPresetId && typeof validateConstantsLenient === 'function') {
-      v = validateConstantsLenient(parsed, _modalReference);
+    if (!res.ok) { showNote($('pmError'), res.error, 'error'); return; }
+    applyModalValues(res.constants);
+    // Whole preset record pasted -> carry over name / description / tags when still empty.
+    const m = res.meta || {};
+    if (m.name && !$('pmName').value.trim()) $('pmName').value = m.name;
+    if (m.description && !$('pmDesc').value.trim()) $('pmDesc').value = m.description;
+    if (Array.isArray(m.tags) && m.tags.length && !$('pmTags').value.trim()) $('pmTags').value = m.tags.join(', ');
+    const notes = (switchedTo ? ['Guidance switched to "' + switchedTo + '" to match the pasted text.'] : [])
+      .concat(res.details || [], res.notes || []);
+    if (notes.length) {
+      showNote($('pmError'), res.summary + '\n- ' + notes.join('\n- '), 'warn');
+      toast('Filled - check the notes below');
+    } else {
+      $('pmError').style.display = 'none';
+      $('pmPasteWrap').style.display = 'none';
+      toast('Filled from pasted JSON');
     }
-    if (!v.ok) {
-      $('pmError').textContent = 'Validation: ' + v.error;
-      $('pmError').style.display = '';
-      return;
-    }
-    $('pmError').style.display = 'none';
-    applyModalValues(v.constants || parsed);
-    $('pmPasteWrap').style.display = 'none';
-    toast('Filled from pasted JSON');
   });
 
   $('presetModalSave').addEventListener('click', () => {
@@ -730,12 +781,16 @@ const stackId = stackSelEl.value;
 const stackOpt = stackSelEl.selectedOptions[0] || {};
 const stackName = stackOpt.text || stackId;
 const stackType = (stackOpt.dataset && stackOpt.dataset.stacktype) || '';
-if (!name) { $('pmError').textContent = 'Name is required.'; $('pmError').style.display = ''; return; }
-    if (!guide) { $('pmError').textContent = 'Guidance is required.'; $('pmError').style.display = ''; return; }
-    if (!stackId) { $('pmError').textContent = 'Stack is required.'; $('pmError').style.display = ''; return; }
+if (!name) { showNote($('pmError'), 'Name is required.', 'error'); return; }
+    if (!guide) { showNote($('pmError'), 'Guidance is required.', 'error'); return; }
+    if (!stackId) { showNote($('pmError'), 'Stack is required.', 'error'); return; }
+    if (isPresetNameTaken(guide, name, _editingPresetId)) {
+      showNote($('pmError'), 'A preset named "' + name + '" already exists for this guide. Pick another name.', 'error');
+      return;
+    }
 
     const r = readModalValues();
-    if (!r.ok) { $('pmError').textContent = 'Invalid value at ' + r.path; $('pmError').style.display = ''; return; }
+    if (!r.ok) { showNote($('pmError'), 'Invalid value at ' + r.path + ' - enter a number.', 'error'); return; }
 
     const tags = $('pmTags').value.split(',').map(s => s.trim()).filter(Boolean);
 
@@ -745,7 +800,7 @@ if (_editingPresetId) {
     guideName: guide, stackId, stackName, stackType, tags,
     constants: r.values,
   });
-  if (!u) { $('pmError').textContent = 'Update failed.'; $('pmError').style.display = ''; return; }
+  if (!u) { showNote($('pmError'), 'Update failed: ' + storageErr('storage unavailable'), 'error'); return; }
   toast('Saved');
 } else {
   const c = addUserPreset({
@@ -753,7 +808,7 @@ if (_editingPresetId) {
     guideName: guide, stackId, stackName, stackType, tags,
     constants: r.values,
   });
-  if (!c) { $('pmError').textContent = 'Save failed.'; $('pmError').style.display = ''; return; }
+  if (!c) { showNote($('pmError'), 'Save failed: ' + storageErr('storage unavailable'), 'error'); return; }
   toast('Preset added');
 }
     closePresetModal();
@@ -1139,30 +1194,44 @@ function _rdmRecordCard(rec) {
   // ----------------------------------------------------------------
   // Backup export / import
   // ----------------------------------------------------------------
+  function refreshBackupUi() {
+    const u = $('btnBackupUndo');
+    if (u) u.disabled = !hasPresetSnapshot();
+  }
+  function refreshAfterChange() {
+    renderStats(); renderSidebar(); renderMain(); refreshBackupUi();
+  }
+
   $('btnBackupExport').addEventListener('click', () => {
     const backup = exportFullBackup();
     const json = JSON.stringify(backup, null, 2);
+    const n = backup.presets.length;
+    const asFile = () => {
+      downloadText(json, 'rocketSim-guidancePresets.json');
+      $('backupStatus').textContent = 'Clipboard unavailable - downloaded ' + n + ' presets as a file';
+    };
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(json).then(
-        () => { $('backupStatus').textContent = 'Copied ' + backup.presets.length + ' presets to clipboard'; },
-        () => { $('backupStatus').textContent = 'Clipboard write failed'; }
+        () => { $('backupStatus').textContent = 'Copied ' + n + ' presets to clipboard'; },
+        asFile
       );
-    } else {
-      // Fallback: download as file
-      const blob = new Blob([json], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url; a.download = 'rocketSim-guidancePresets.json';
-      document.body.appendChild(a); a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-      $('backupStatus').textContent = 'Downloaded ' + backup.presets.length + ' presets';
-    }
+    } else asFile();
+  });
+
+  $('btnBackupUndo').addEventListener('click', () => {
+    if (!confirm('Undo the last preset change (import / edit / delete)? Click again afterwards to redo it.')) return;
+    const r = restorePresetSnapshot();
+    $('backupStatus').textContent = r.ok ? 'Restored previous list (' + r.count + ' presets)' : 'Undo failed: ' + r.error;
+    toast($('backupStatus').textContent);
+    refreshAfterChange();
   });
 
   $('btnBackupImport').addEventListener('click', () => {
     $('backupImportText').value = '';
     $('backupImportError').style.display = 'none';
+    $('backupReplaceAll').checked = false;
+    $('backupImportConfirm').textContent = 'Import';
+    $('backupImportCancel').textContent = 'Cancel';
     $('backupImportModal').style.display = 'flex';
     $('backupImportText').focus();
   });
@@ -1171,34 +1240,34 @@ function _rdmRecordCard(rec) {
   $('backupImportModal').addEventListener('click', (e) => {
     if (e.target === $('backupImportModal')) $('backupImportModal').style.display = 'none';
   });
+  $('backupReplaceAll').addEventListener('change', () => {
+    $('backupImportConfirm').textContent = $('backupReplaceAll').checked ? 'Replace all & Import' : 'Import';
+  });
 
   $('backupImportConfirm').addEventListener('click', () => {
     const raw = $('backupImportText').value;
-    if (!raw.trim()) {
-      $('backupImportError').textContent = 'Paste backup JSON first.';
-      $('backupImportError').style.display = '';
-      return;
-    }
-    const res = importFullBackup(raw);
-    if (!res.ok) {
-      $('backupImportError').textContent = res.error;
-      $('backupImportError').style.display = '';
-      return;
-    }
-    $('backupImportError').style.display = 'none';
-    $('backupImportModal').style.display = 'none';
-    const summary = 'Imported ' + res.imported + ' preset' + (res.imported === 1 ? '' : 's') +
+    if (!raw.trim()) { showNote($('backupImportError'), 'Paste backup JSON first.', 'error'); return; }
+    const replace = $('backupReplaceAll').checked;
+    if (replace && !confirm('Replace ALL your user presets with the imported ones? (You can undo this once with "Undo last change".)')) return;
+    const res = importFullBackup(raw, { mode: replace ? 'replace' : 'merge' });
+    if (!res.ok) { showNote($('backupImportError'), res.error + (res.warnings.length ? '\n- ' + res.warnings.join('\n- ') : ''), 'error'); return; }
+    const summary = (replace ? 'Replaced with ' : 'Imported ') + res.imported + ' preset' + (res.imported === 1 ? '' : 's') +
+      ' (' + res.added + ' new, ' + res.updated + ' updated)' +
       (res.recordsImported > 0 ? ' + ' + res.recordsImported + ' record' + (res.recordsImported === 1 ? '' : 's') : '') +
-      (res.skipped ? ' · skipped ' + res.skipped : '') +
-      (res.warnings.length ? ' · ' + res.warnings.length + ' warnings' : '');
+      (res.skipped ? ' - skipped ' + res.skipped : '');
     $('backupStatus').textContent = summary;
-    if (res.warnings.length) {
-      console.warn('[backup import] warnings:', res.warnings);
-    }
     toast(summary);
-    renderStats();
-    renderSidebar();
-    renderMain();
+    refreshAfterChange();
+    if (res.warnings.length || res.skipped) {
+      // Keep the dialog open so the notes can be read.
+      console.warn('[backup import] notes:', res.warnings);
+      showNote($('backupImportError'), summary + '\n- ' + res.warnings.slice(0, 25).join('\n- ') +
+        (res.warnings.length > 25 ? '\n- ... +' + (res.warnings.length - 25) + ' more' : ''), 'warn');
+      $('backupImportConfirm').textContent = 'Import again';
+      $('backupImportCancel').textContent = 'Close';
+    } else {
+      $('backupImportModal').style.display = 'none';
+    }
   });
 
   // ----------------------------------------------------------------
@@ -1364,6 +1433,7 @@ function _rdmRecordCard(rec) {
   // Boot
   // ----------------------------------------------------------------
   renderStats();
+  refreshBackupUi();
   const guides = allConfigurableGuides();
   if (guides.length) _selectedGuide = guides[0];
   renderSidebar();
